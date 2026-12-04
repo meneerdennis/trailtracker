@@ -1,0 +1,3 @@
+import React from 'react';
+import { Settings as SettingsIcon } from 'lucide-react';
+export default function Settings() { return <div className="standard-page"><div className="page-heading"><div><div className="eyebrow"><span className="eyebrow-line"/> PREFERENCES</div><h1>Your <em>workspace.</em></h1><p>Instellingen voor je persoonlijke TrailTracker.</p></div></div><div className="empty-state compact"><div className="empty-state-icon"><SettingsIcon size={27}/></div><h2>Instellingen volgen later</h2><p>Hier komen onder andere matching-afstand, kaartweergave en gegevensbeheer.</p></div></div>; }

@@ -1,0 +1,3 @@
+import React from 'react';
+import { Compass, Plus, Search } from 'lucide-react';
+export default function Trails() { return <div className="standard-page"><div className="page-heading"><div><div className="eyebrow"><span className="eyebrow-line"/> EUROPEAN ROUTE LIBRARY</div><h1>Find your <em>next trail.</em></h1><p>Je persoonlijke bibliotheek van Europese langeafstandsroutes.</p></div><button className="secondary-button" disabled><Plus size={16}/> Add trail <small>Coming soon</small></button></div><div className="empty-state"><div className="empty-state-icon"><Compass size={27}/></div><h2>Je routendatabank is nog leeg</h2><p>In fase 3 koppelen we OpenStreetMap en voegen we de mogelijkheid toe om eigen GPX-routes te importeren.</p></div></div>; }

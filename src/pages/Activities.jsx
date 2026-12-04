@@ -1,0 +1,4 @@
+import React from 'react';
+import { Activity, Upload } from 'lucide-react';
+import { Link } from 'react-router-dom';
+export default function Activities() { return <div className="standard-page"><div className="page-heading"><div><div className="eyebrow"><span className="eyebrow-line"/> YOUR WALKING HISTORY</div><h1>All your <em>steps.</em></h1><p>Je geïmporteerde wandelactiviteiten, klaar om met trails te vergelijken.</p></div><Link to="/import" className="primary-button"><Upload size={16}/> Import activities</Link></div><div className="empty-state"><div className="empty-state-icon"><Activity size={27}/></div><h2>Nog geen activiteiten geïmporteerd</h2><p>Importeer je Strava-archief of voeg individuele GPX-bestanden toe.</p><Link to="/import" className="text-link">Ga naar importeren →</Link></div></div>; }

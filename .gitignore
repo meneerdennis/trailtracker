@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.parcel-cache/
+.env
+.DS_Store
+.env.import
+.env.sync
+/supabase/.temp/

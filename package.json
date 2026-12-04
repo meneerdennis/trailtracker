@@ -1,0 +1,24 @@
+{
+  "name": "trailtracker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Personal European long-distance trail progress tracker",
+  "scripts": {
+    "start": "parcel index.html",
+    "build": "parcel build index.html --dist-dir dist --public-url ./",
+    "clean": "rm -rf .parcel-cache dist"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
+    "@xmldom/xmldom": "^0.9.12",
+    "leaflet": "^1.9.4",
+    "lucide-react": "^0.468.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "react-leaflet": "^5.0.0",
+    "react-router-dom": "^6.30.2"
+  },
+  "devDependencies": {
+    "parcel": "^2.16.0"
+  }
+}
