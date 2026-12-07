@@ -693,6 +693,8 @@ a {
   min-height: calc(100vh - 160px);
 }
 .page-heading {
+  position: relative;
+  z-index: 1000;
   display: flex;
   align-items: end;
   justify-content: space-between;
@@ -701,6 +703,119 @@ a {
 .page-heading h1 {
   font-size: 43px;
   margin: 15px 0 8px;
+}
+.map-route-selector {
+  position: relative;
+  z-index: 20;
+  width: min(320px, 100%);
+  flex-shrink: 0;
+  color: #e0e9e1;
+}
+.map-route-selector summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 13px;
+  border: 1px solid #344238;
+  border-radius: 7px;
+  background: #171f1a;
+  cursor: pointer;
+  list-style: none;
+  font-size: 11px;
+  font-weight: 700;
+}
+.map-route-selector summary::-webkit-details-marker {
+  display: none;
+}
+.map-route-selector summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-right: 1px solid #a9d0ad;
+  border-bottom: 1px solid #a9d0ad;
+  transform: rotate(45deg) translateY(-2px);
+  flex: 0 0 7px;
+}
+.map-route-selector[open] summary {
+  border-color: #506b55;
+  border-radius: 7px 7px 0 0;
+}
+.map-route-selector summary:focus-visible,
+.map-route-actions button:focus-visible,
+.map-route-option input:focus-visible {
+  outline: 2px solid #9bc6a3;
+  outline-offset: 2px;
+}
+.map-route-selector summary span {
+  margin-left: auto;
+  color: #9baa9d;
+  font-size: 9px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.map-route-options {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  max-height: min(55vh, 420px);
+  overflow-y: auto;
+  border: 1px solid #506b55;
+  border-top: 0;
+  border-radius: 0 0 7px 7px;
+  background: #171f1a;
+  box-shadow: 0 12px 28px #0008;
+}
+.map-route-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  border-bottom: 1px solid #2b382e;
+}
+.map-route-actions button {
+  padding: 3px 0;
+  border: 0;
+  background: none;
+  color: #a9d0ad;
+  cursor: pointer;
+  font: inherit;
+  font-size: 9px;
+}
+.map-route-actions button:hover {
+  color: #e0e9e1;
+}
+.map-route-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 36px;
+  padding: 6px 12px;
+  color: #d3ddd4;
+  cursor: pointer;
+  font-size: 10px;
+}
+.map-route-option:hover {
+  background: #202c23;
+}
+.map-route-option input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: #9bc6a3;
+  flex: 0 0 14px;
+}
+.map-route-option i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: 0 0 8px;
+}
+.map-route-option span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .map-legend {
   display: flex;
@@ -1456,6 +1571,9 @@ a {
   }
   .map-legend {
     padding: 0;
+  }
+  .map-route-selector {
+    width: 100%;
   }
 .route-popup-content {
   font: inherit;

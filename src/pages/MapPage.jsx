@@ -48,6 +48,7 @@ function escapeHtml(value) {
 
 export default function MapPage() {
   const [routeData, setRouteData] = useState([]);
+  const [selectedRouteIds, setSelectedRouteIds] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -150,11 +151,31 @@ export default function MapPage() {
     };
   }, []);
 
+  const selectedRoutes = useMemo(
+    () =>
+      selectedRouteIds === null
+        ? routeData
+        : routeData.filter((route) => selectedRouteIds.includes(route.id)),
+    [routeData, selectedRouteIds],
+  );
+
   const bounds = useMemo(() => {
-    const features = routeData.flatMap((route) => route.geojson.features);
+    const features = selectedRoutes.flatMap((route) => route.geojson.features);
     if (features.length === 0) return null;
     return L.geoJSON({ type: "FeatureCollection", features }).getBounds();
-  }, [routeData]);
+  }, [selectedRoutes]);
+
+  function setRouteSelected(routeId, isSelected) {
+    setSelectedRouteIds((currentIds) => {
+      const selectedIds = currentIds ?? routeData.map((route) => route.id);
+      if (!isSelected) {
+        return selectedIds.filter((id) => id !== routeId);
+      }
+      return selectedIds.includes(routeId)
+        ? selectedIds
+        : [...selectedIds, routeId];
+    });
+  }
 
   return (
     <div className="standard-page">
@@ -173,15 +194,44 @@ export default function MapPage() {
         </div>
 
         {routeData.length > 0 && (
-          <div className="map-legend" aria-label="Routes op de kaart">
-            {routeData.map((route, index) => (
-              <span key={route.id}>
-                <i style={{ background: route.color }}>
-                  {route.slug ? route.slug.toUpperCase() : index + 1}
-                </i>
+          <details className="map-route-selector">
+            <summary>
+              Routes op kaart
+              <span>
+                {selectedRoutes.length} / {routeData.length} geselecteerd
               </span>
-            ))}
-          </div>
+            </summary>
+            <div className="map-route-options">
+              <div className="map-route-actions">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedRouteIds(routeData.map((route) => route.id))
+                  }
+                >
+                  Alles selecteren
+                </button>
+                <button type="button" onClick={() => setSelectedRouteIds([])}>
+                  Alles wissen
+                </button>
+              </div>
+              {routeData.map((route) => (
+                <label key={route.id} className="map-route-option">
+                  <input
+                    type="checkbox"
+                    checked={selectedRoutes.some(
+                      (selectedRoute) => selectedRoute.id === route.id,
+                    )}
+                    onChange={(event) =>
+                      setRouteSelected(route.id, event.target.checked)
+                    }
+                  />
+                  <i style={{ background: route.color }} />
+                  <span>{route.name}</span>
+                </label>
+              ))}
+            </div>
+          </details>
         )}
       </div>
 
@@ -216,7 +266,7 @@ export default function MapPage() {
               url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
             />
 
-            {routeData.map(
+            {selectedRoutes.map(
               (route) =>
                 route.geojson.features.length > 0 && (
                   <GeoJSON
@@ -284,6 +334,12 @@ export default function MapPage() {
             <FitBounds bounds={bounds} />
           </MapContainer>
 
+          {!loading && selectedRoutes.length === 0 && (
+            <div className="map-empty-note" role="status">
+              Selecteer routes om ze op de kaart te zien.
+            </div>
+          )}
+
           {loading && (
             <div className="map-overlay-note">
               <MapPin size={15} />
@@ -294,7 +350,7 @@ export default function MapPage() {
           {!loading && !error && (
             <div className="map-overlay-note">
               <MapPin size={15} />
-              {routeData.length} routes
+              {selectedRoutes.length} van {routeData.length} routes
             </div>
           )}
         </div>
