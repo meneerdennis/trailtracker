@@ -758,7 +758,8 @@ a {
   position: absolute;
   top: 100%;
   right: 0;
-  left: 0;
+  left: auto;
+  width: min(620px, calc(100vw - 40px));
   max-height: min(55vh, 420px);
   overflow-y: auto;
   border: 1px solid #506b55;
@@ -766,6 +767,42 @@ a {
   border-radius: 0 0 7px 7px;
   background: #171f1a;
   box-shadow: 0 12px 28px #0008;
+}
+.map-route-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  border-bottom: 1px solid #2b382e;
+}
+.map-route-group {
+  min-width: 0;
+  padding: 7px 0;
+}
+.map-route-group + .map-route-group {
+  border-left: 1px solid #2b382e;
+}
+.map-route-group-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 36px;
+  padding: 6px 12px;
+  color: #a9d0ad;
+  cursor: pointer;
+  font-size: 10px;
+  font-weight: 700;
+}
+.map-route-group-heading input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: #9bc6a3;
+  flex: 0 0 14px;
+}
+.map-route-group-count {
+  margin-left: auto;
+  color: #9baa9d;
+  font-size: 9px;
+  font-weight: 500;
 }
 .map-route-actions {
   display: flex;
@@ -816,6 +853,21 @@ a {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.map-other-routes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  padding: 7px 0;
+}
+.map-other-routes h3 {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 7px 12px;
+  color: #9baa9d;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
 }
 .map-legend {
   display: flex;

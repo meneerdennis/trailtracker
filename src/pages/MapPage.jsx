@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { GeoJSON, MapContainer, TileLayer, useMap } from "react-leaflet";
 import { MapPin } from "lucide-react";
 import * as L from "leaflet";
@@ -44,6 +44,65 @@ function escapeHtml(value) {
     };
     return entities[character];
   });
+}
+
+function RouteGroup({
+  label,
+  routes,
+  selectedRouteIds,
+  onRouteSelected,
+  onGroupSelected,
+}) {
+  const checkboxRef = useRef(null);
+  const selectedCount = routes.filter(
+    (route) =>
+      selectedRouteIds === null || selectedRouteIds.includes(route.id),
+  ).length;
+
+  useEffect(() => {
+    if (checkboxRef.current) {
+      checkboxRef.current.indeterminate =
+        selectedCount > 0 && selectedCount < routes.length;
+    }
+  }, [routes.length, selectedCount]);
+
+  return (
+    <section className="map-route-group">
+      <label className="map-route-group-heading">
+        <input
+          ref={checkboxRef}
+          type="checkbox"
+          checked={routes.length > 0 && selectedCount === routes.length}
+          onChange={(event) =>
+            onGroupSelected(
+              routes.map((route) => route.id),
+              event.target.checked,
+            )
+          }
+        />
+        <span>{label}</span>
+        <span className="map-route-group-count">
+          {selectedCount}/{routes.length}
+        </span>
+      </label>
+      {routes.map((route) => (
+        <label key={route.id} className="map-route-option">
+          <input
+            type="checkbox"
+            checked={
+              selectedRouteIds === null ||
+              selectedRouteIds.includes(route.id)
+            }
+            onChange={(event) =>
+              onRouteSelected(route.id, event.target.checked)
+            }
+          />
+          <i style={{ background: route.color }} />
+          <span>{route.name}</span>
+        </label>
+      ))}
+    </section>
+  );
 }
 
 export default function MapPage() {
@@ -158,6 +217,19 @@ export default function MapPage() {
         : routeData.filter((route) => selectedRouteIds.includes(route.id)),
     [routeData, selectedRouteIds],
   );
+  const eRoutes = routeData.filter((route) =>
+    /^e\d+(?:-|$)/i.test(route.slug || ""),
+  );
+  const grRoutes = routeData.filter((route) =>
+    /^gr\d+(?:-|$)/i.test(route.slug || ""),
+  );
+  const groupedRouteIds = new Set([
+    ...eRoutes.map((route) => route.id),
+    ...grRoutes.map((route) => route.id),
+  ]);
+  const otherRoutes = routeData.filter(
+    (route) => !groupedRouteIds.has(route.id),
+  );
 
   const bounds = useMemo(() => {
     const features = selectedRoutes.flatMap((route) => route.geojson.features);
@@ -174,6 +246,22 @@ export default function MapPage() {
       return selectedIds.includes(routeId)
         ? selectedIds
         : [...selectedIds, routeId];
+    });
+  }
+
+  function setRoutesSelected(routeIds, isSelected) {
+    setSelectedRouteIds((currentIds) => {
+      const selectedIds = new Set(
+        currentIds ?? routeData.map((route) => route.id),
+      );
+      routeIds.forEach((routeId) => {
+        if (isSelected) {
+          selectedIds.add(routeId);
+        } else {
+          selectedIds.delete(routeId);
+        }
+      });
+      return [...selectedIds];
     });
   }
 
@@ -215,21 +303,47 @@ export default function MapPage() {
                   Alles wissen
                 </button>
               </div>
-              {routeData.map((route) => (
-                <label key={route.id} className="map-route-option">
-                  <input
-                    type="checkbox"
-                    checked={selectedRoutes.some(
-                      (selectedRoute) => selectedRoute.id === route.id,
-                    )}
-                    onChange={(event) =>
-                      setRouteSelected(route.id, event.target.checked)
-                    }
+              <div className="map-route-groups">
+                {eRoutes.length > 0 && (
+                  <RouteGroup
+                    label="E-routes"
+                    routes={eRoutes}
+                    selectedRouteIds={selectedRouteIds}
+                    onRouteSelected={setRouteSelected}
+                    onGroupSelected={setRoutesSelected}
                   />
-                  <i style={{ background: route.color }} />
-                  <span>{route.name}</span>
-                </label>
-              ))}
+                )}
+                {grRoutes.length > 0 && (
+                  <RouteGroup
+                    label="GR-routes"
+                    routes={grRoutes}
+                    selectedRouteIds={selectedRouteIds}
+                    onRouteSelected={setRouteSelected}
+                    onGroupSelected={setRoutesSelected}
+                  />
+                )}
+              </div>
+              {otherRoutes.length > 0 && (
+                <section className="map-other-routes">
+                  <h3>Andere routes</h3>
+                  {otherRoutes.map((route) => (
+                    <label key={route.id} className="map-route-option">
+                      <input
+                        type="checkbox"
+                        checked={
+                          selectedRouteIds === null ||
+                          selectedRouteIds.includes(route.id)
+                        }
+                        onChange={(event) =>
+                          setRouteSelected(route.id, event.target.checked)
+                        }
+                      />
+                      <i style={{ background: route.color }} />
+                      <span>{route.name}</span>
+                    </label>
+                  ))}
+                </section>
+              )}
             </div>
           </details>
         )}
