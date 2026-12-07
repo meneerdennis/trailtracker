@@ -1,5 +1,12 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { LoaderCircle, RefreshCw, Route as RouteIcon } from "lucide-react";
+import {
+  Check,
+  LoaderCircle,
+  Pencil,
+  RefreshCw,
+  Route as RouteIcon,
+  X,
+} from "lucide-react";
 
 import { supabase } from "../supabaseClient";
 import { invalidateRouteCache } from "../services/routeCache";
@@ -43,6 +50,9 @@ export default function RouteAdmin() {
   const [relationId, setRelationId] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [syncingSlug, setSyncingSlug] = useState(null);
+  const [editingSlug, setEditingSlug] = useState(null);
+  const [editingName, setEditingName] = useState("");
+  const [renamingSlug, setRenamingSlug] = useState(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
@@ -151,6 +161,46 @@ export default function RouteAdmin() {
       setError(syncError.message || "De route kon niet worden gesynchroniseerd.");
     } finally {
       setSyncingSlug(null);
+    }
+  }
+
+  function startEditingName(route) {
+    setEditingSlug(route.slug);
+    setEditingName(route.name);
+    setError("");
+    setMessage("");
+  }
+
+  async function handleRename(event, route) {
+    event.preventDefault();
+    const updatedName = editingName.trim();
+    if (!updatedName || updatedName === route.name) {
+      setEditingSlug(null);
+      return;
+    }
+
+    setRenamingSlug(route.slug);
+    setError("");
+    setMessage("");
+
+    try {
+      const data = await invokeRouteAction({
+        action: "rename_route",
+        slug: route.slug,
+        name: updatedName,
+      });
+      if (!data?.success) {
+        throw new Error(data?.error || "De routenaam kon niet worden gewijzigd.");
+      }
+
+      setMessage(`De route is hernoemd naar ${updatedName}.`);
+      setEditingSlug(null);
+      await invalidateRouteCache();
+      await loadRoutes();
+    } catch (renameError) {
+      setError(renameError.message || "De routenaam kon niet worden gewijzigd.");
+    } finally {
+      setRenamingSlug(null);
     }
   }
 
@@ -299,7 +349,66 @@ export default function RouteAdmin() {
                   <tbody>
                     {routes.map((route) => (
                       <tr key={route.id}>
-                        <th scope="row">{route.name}</th>
+                        <th scope="row">
+                          {editingSlug === route.slug ? (
+                            <form
+                              className="route-name-edit"
+                              onSubmit={(event) => handleRename(event, route)}
+                            >
+                              <input
+                                aria-label={`Nieuwe naam voor ${route.name}`}
+                                autoFocus
+                                maxLength={160}
+                                onChange={(event) =>
+                                  setEditingName(event.target.value)
+                                }
+                                required
+                                value={editingName}
+                              />
+                              <button
+                                aria-label="Naam opslaan"
+                                className="secondary-button"
+                                disabled={
+                                  renamingSlug !== null || !editingName.trim()
+                                }
+                                type="submit"
+                              >
+                                {renamingSlug === route.slug ? (
+                                  <LoaderCircle
+                                    className="button-spinner"
+                                    size={14}
+                                  />
+                                ) : (
+                                  <Check size={14} />
+                                )}
+                              </button>
+                              <button
+                                aria-label="Wijzigen annuleren"
+                                className="secondary-button"
+                                disabled={renamingSlug !== null}
+                                onClick={() => setEditingSlug(null)}
+                                type="button"
+                              >
+                                <X size={14} />
+                              </button>
+                            </form>
+                          ) : (
+                            <span className="route-name-cell">
+                              {route.name}
+                              <button
+                                aria-label={`Naam van ${route.name} wijzigen`}
+                                className="icon-button route-name-edit-button"
+                                disabled={
+                                  syncingSlug !== null || renamingSlug !== null
+                                }
+                                onClick={() => startEditingName(route)}
+                                type="button"
+                              >
+                                <Pencil size={13} />
+                              </button>
+                            </span>
+                          )}
+                        </th>
                         <td>{route.slug}</td>
                         <td>{route.osm_relation_id}</td>
                         <td>

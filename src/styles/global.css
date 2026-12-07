@@ -809,6 +809,40 @@ a {
   font-weight: 700;
 }
 
+.route-name-cell,
+.route-name-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.route-name-edit input {
+  width: min(240px, 42vw);
+  min-width: 120px;
+  padding: 8px 10px;
+  border: 1px solid #344238;
+  border-radius: 7px;
+  outline: none;
+  background: #101713;
+  color: var(--white);
+  font: inherit;
+}
+
+.route-name-edit input:focus {
+  border-color: var(--green2);
+}
+
+.route-name-edit-button {
+  width: 26px;
+  height: 26px;
+  opacity: 0.75;
+}
+
+.routes-table tbody tr:hover .route-name-edit-button,
+.route-name-edit-button:focus-visible {
+  opacity: 1;
+}
+
 .routes-table tbody td {
   color: #a1ada4;
 }

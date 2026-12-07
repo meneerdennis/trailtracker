@@ -354,7 +354,12 @@ serve(async (req) => {
     auth: { autoRefreshToken: false, persistSession: false },
   });
   const action = body.action || "sync";
-  const adminActions = ["admin_status", "register_route", "sync_route"];
+  const adminActions = [
+    "admin_status",
+    "register_route",
+    "rename_route",
+    "sync_route",
+  ];
 
   if (!adminActions.includes(action) && action !== "sync") {
     return jsonResponse({ success: false, error: "Unknown action." }, 400);
@@ -411,6 +416,47 @@ serve(async (req) => {
   }
 
   const cachedSourceData = new Map<string, any>();
+  if (action === "rename_route") {
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    const slug = typeof body.slug === "string" ? body.slug.trim() : "";
+
+    if (
+      !name ||
+      name.length > 160 ||
+      !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) ||
+      slug.length > 100
+    ) {
+      return jsonResponse(
+        { success: false, error: "Provide a route name and valid route slug." },
+        400,
+      );
+    }
+
+    const { data: route, error: renameError } = await supabase
+      .from("routes")
+      .update({ name })
+      .eq("slug", slug)
+      .not("osm_relation_id", "is", null)
+      .select("id, name")
+      .maybeSingle();
+
+    if (renameError) {
+      console.error(`Route rename failed for ${slug}:`, renameError.message);
+      return jsonResponse(
+        { success: false, error: "The route name could not be updated." },
+        500,
+      );
+    }
+    if (!route) {
+      return jsonResponse(
+        { success: false, error: "The managed route could not be found." },
+        404,
+      );
+    }
+
+    return jsonResponse({ success: true, route });
+  }
+
   if (action === "register_route") {
     const name = typeof body.name === "string" ? body.name.trim() : "";
     const slug = typeof body.slug === "string" ? body.slug.trim() : "";

@@ -62,4 +62,4 @@ SELECT id FROM auth.users WHERE email = 'you@example.com'
 ON CONFLICT (user_id) DO NOTHING;
 ```
 
-The `route_admins` table is not exposed to browser clients. The `sync-gr-routes` Edge Function checks the authenticated user against this table before allowing route registration or manual synchronization. Open **Routebeheer** in the app, enter a route name and OSM relation ID, and submit to import it from Waymarked Trails. New routes are immediately available in the route library and map; use the route's **Synchroniseren** action to refresh its geometry later.
+The `route_admins` table is not exposed to browser clients. The `sync-gr-routes` Edge Function checks the authenticated user against this table before allowing route registration, renaming, or manual synchronization. Open **Routebeheer** in the app, enter a route name and OSM relation ID, and submit to import it from Waymarked Trails. Use the pencil icon beside a route name to rename it; the new name is saved to the database without changing the route slug or geometry. New routes are immediately available in the route library and map; use the route's **Synchroniseren** action to refresh its geometry later.
