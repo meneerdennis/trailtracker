@@ -1,36 +1,140 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { MapContainer, TileLayer, GeoJSON, useMap } from "react-leaflet";
+import React, { useEffect, useMemo, useState } from "react";
+import { GeoJSON, MapContainer, TileLayer, useMap } from "react-leaflet";
 import { MapPin } from "lucide-react";
 import * as L from "leaflet";
 
-// Pas dit importpad aan als je Supabase-bestand ergens anders staat.
-import { supabase } from "../supabase";
+import { supabase } from "../supabaseClient";
 
 import "leaflet/dist/leaflet.css";
+
+const ROUTE_COLORS = [
+  "#dc4545",
+  "#4f9bd9",
+  "#e3a23b",
+  "#9a72d1",
+  "#36a184",
+  "#e078b3",
+  "#8b9b45",
+  "#d47743",
+];
 
 function FitBounds({ bounds }) {
   const map = useMap();
 
   useEffect(() => {
-    if (bounds && bounds.isValid()) {
-      map.fitBounds(bounds, {
-        padding: [35, 35],
-        maxZoom: 9,
-      });
+    if (bounds?.isValid()) {
+      map.fitBounds(bounds, { padding: [35, 35], maxZoom: 9 });
     }
   }, [map, bounds]);
 
   return null;
 }
 
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (character) => {
+    const entities = {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    };
+    return entities[character];
+  });
+}
+
+function parseGeometry(value) {
+  if (!value) return null;
+  if (typeof value !== "string") return value;
+
+  try {
+    return JSON.parse(value);
+  } catch {
+    const text = value.trim();
+    const lineString = text.match(/^(?:SRID=\d+;)?LINESTRING\s*\((.*)\)$/i);
+    if (lineString) {
+      const coordinates = lineString[1].split(",").map((coordinate) => {
+        const values = coordinate.trim().split(/\s+/).map(Number);
+        if (
+          values.length < 2 ||
+          values.some((number) => !Number.isFinite(number))
+        ) {
+          throw new Error("Invalid coordinates in route section geometry.");
+        }
+        return values.slice(0, 2);
+      });
+
+      return { type: "LineString", coordinates };
+    }
+
+    const hex = text.startsWith("\\x") ? text.slice(2) : text;
+    if (!/^(?:[0-9a-f]{2})+$/i.test(hex)) {
+      throw new Error("Unsupported route section geometry format.");
+    }
+
+    const bytes = Uint8Array.from(
+      hex.match(/.{2}/g).map((byte) => Number.parseInt(byte, 16)),
+    );
+    const view = new DataView(bytes.buffer);
+    let offset = 0;
+    const ensureBytes = (length) => {
+      if (offset + length > bytes.length) {
+        throw new Error("Truncated route section geometry.");
+      }
+    };
+    const byteOrder = bytes[offset++];
+    if (byteOrder !== 0 && byteOrder !== 1) {
+      throw new Error("Invalid byte order in route section geometry.");
+    }
+    const littleEndian = byteOrder === 1;
+    ensureBytes(4);
+    const type = view.getUint32(offset, littleEndian);
+    offset += 4;
+
+    const hasZ = Boolean(type & 0x80000000);
+    const hasM = Boolean(type & 0x40000000);
+    const hasSrid = Boolean(type & 0x20000000);
+    const baseType = type & 0x1fffffff;
+    const isoDimensions = Math.floor(baseType / 1000);
+    const geometryType = baseType % 1000;
+    const dimensions =
+      isoDimensions > 0
+        ? 2 + (isoDimensions === 1 || isoDimensions === 2 ? 1 : 2)
+        : 2 + Number(hasZ) + Number(hasM);
+
+    if (hasSrid) {
+      ensureBytes(4);
+      offset += 4;
+    }
+    if (geometryType !== 2) {
+      throw new Error("Only LineString route geometries are supported.");
+    }
+
+    ensureBytes(4);
+    const pointCount = view.getUint32(offset, littleEndian);
+    offset += 4;
+    const coordinates = [];
+
+    for (let pointIndex = 0; pointIndex < pointCount; pointIndex += 1) {
+      ensureBytes(dimensions * 8);
+      const longitude = view.getFloat64(offset, littleEndian);
+      const latitude = view.getFloat64(offset + 8, littleEndian);
+      if (!Number.isFinite(longitude) || !Number.isFinite(latitude)) {
+        throw new Error("Invalid coordinates in route section geometry.");
+      }
+      coordinates.push([longitude, latitude]);
+      offset += dimensions * 8;
+    }
+
+    return { type: "LineString", coordinates };
+  }
+}
+
 export default function MapPage() {
-  const [routes, setRoutes] = useState([]);
-  const [selectedRouteId, setSelectedRouteId] = useState(null);
-  const [routeData, setRouteData] = useState(null);
+  const [routeData, setRouteData] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  // 1. Alle beschikbare routes ophalen (eenmalig bij mount)
   useEffect(() => {
     let cancelled = false;
 
@@ -39,35 +143,105 @@ export default function MapPage() {
         setLoading(true);
         setError(null);
 
-        const { data, error: routesError } = await supabase
+        const { data: routes, error: routesError } = await supabase
           .from("routes")
           .select("id, name, slug, countries")
           .order("name", { ascending: true });
 
         if (routesError) throw routesError;
 
-        if (!cancelled) {
-          setRoutes(data || []);
+        const { data: versions, error: versionsError } = routes?.length
+          ? await supabase
+              .from("route_versions")
+              .select("id, route_id, version_number")
+              .in(
+                "route_id",
+                routes.map((route) => route.id),
+              )
+              .eq("is_current", true)
+          : { data: [], error: null };
 
-          // Standaard selecteren: GR5 indien aanwezig, anders eerste route.
-          if (data && data.length > 0) {
-            const defaultRoute =
-              data.find((r) => r.slug === "gr5") || data[0];
-            setSelectedRouteId(defaultRoute.id);
-          }
+        if (versionsError) throw versionsError;
+
+        const versionsByRoute = new Map(
+          (versions || []).map((version) => [version.route_id, version]),
+        );
+        const sectionsByVersion = new Map();
+
+        for (const version of versions || []) {
+          let offset = 0;
+          const routeSections = [];
+          let page = [];
+
+          do {
+            const { data, error: sectionsError } = await supabase
+              .from("route_sections")
+              .select(
+                "id, route_version_id, section_order, name, distance_m, geom",
+              )
+              .eq("route_version_id", version.id)
+              .order("section_order", { ascending: true })
+              .range(offset, offset + 99);
+
+            if (sectionsError) throw sectionsError;
+            page = data || [];
+            routeSections.push(...page);
+            offset += 100;
+          } while (page.length === 100);
+
+          sectionsByVersion.set(version.id, routeSections);
         }
-      } catch (err) {
-        console.error("Fout bij laden routes:", {
-          message: err.message,
-          details: err.details,
-          hint: err.hint,
-          code: err.code,
+
+        const loadedRoutes = (routes || []).map((route, index) => {
+          const version = versionsByRoute.get(route.id);
+          const routeSections = version
+            ? sectionsByVersion.get(version.id) || []
+            : [];
+          const features = routeSections.flatMap((section) => {
+            const geometry = parseGeometry(section.geom);
+            if (!geometry) return [];
+
+            return [
+              {
+                type: "Feature",
+                properties: {
+                  routeName: route.name,
+                  version: version.version_number,
+                  order: section.section_order,
+                  name: section.name,
+                  distance_m: section.distance_m,
+                },
+                geometry,
+              },
+            ];
+          });
+
+          return {
+            ...route,
+            color: ROUTE_COLORS[index % ROUTE_COLORS.length],
+            version: version?.version_number ?? null,
+            sections: routeSections.length,
+            totalDistanceM: routeSections.reduce(
+              (total, section) => total + (Number(section.distance_m) || 0),
+              0,
+            ),
+            geojson: { type: "FeatureCollection", features },
+          };
         });
 
+        if (!cancelled) setRouteData(loadedRoutes);
+      } catch (loadError) {
+        console.warn("Fout bij laden routes:", {
+          message: loadError.message,
+          details: loadError.details,
+          hint: loadError.hint,
+          code: loadError.code,
+        });
         if (!cancelled) {
-          setError(err.message || "De routes konden niet geladen worden.");
-          setLoading(false);
+          setError(loadError.message || "De routes konden niet geladen worden.");
         }
+      } finally {
+        if (!cancelled) setLoading(false);
       }
     }
 
@@ -78,187 +252,13 @@ export default function MapPage() {
     };
   }, []);
 
-  // 2. Wanneer de geselecteerde route verandert, routegegevens laden
-  useEffect(() => {
-    if (!selectedRouteId) {
-      setRouteData(null);
-      setLoading(false);
-      return;
-    }
-
-    let cancelled = false;
-
-    async function loadRoute() {
-      try {
-        setLoading(true);
-        setError(null);
-
-        // 2a. Geselecteerde route opzoeken
-        const { data: route, error: routeError } = await supabase
-          .from("routes")
-          .select("id, name, slug, countries")
-          .eq("id", selectedRouteId)
-          .single();
-
-        if (routeError) throw routeError;
-
-        // 2b. Huidige routeversie ophalen (kan ontbreken)
-        let version = null;
-        const { data: versionData } = await supabase
-          .from("route_versions")
-          .select("id, version_number")
-          .eq("route_id", route.id)
-          .eq("is_current", true)
-          .maybeSingle();
-
-        if (versionData) {
-          version = versionData;
-        }
-
-        let sections = [];
-        let totalDistanceM = 0;
-        const geojson = {
-          type: "FeatureCollection",
-          features: [],
-        };
-
-        // 2c. Segmenten ophalen wanneer er een actieve versie is
-        if (version) {
-          const { data: sectionsData, error: sectionsError } = await supabase
-            .from("route_sections")
-            .select("id, section_order, name, distance_m, geom")
-            .eq("route_version_id", version.id)
-            .order("section_order", { ascending: true });
-
-          if (sectionsError) throw sectionsError;
-
-          sections = sectionsData || [];
-
-          totalDistanceM = sections.reduce(
-            (sum, s) => sum + (Number(s.distance_m) || 0),
-            0,
-          );
-
-          geojson.features = sections.map((section) => {
-            let geometry = section.geom;
-
-            if (typeof geometry === "string") {
-              geometry = JSON.parse(geometry);
-            }
-
-            return {
-              type: "Feature",
-              properties: {
-                id: section.id,
-                name: section.name,
-                order: section.section_order,
-                distance_m: section.distance_m,
-              },
-              geometry,
-            };
-          });
-        }
-
-        if (!cancelled) {
-          setRouteData({
-            id: route.id,
-            slug: route.slug,
-            name: route.name,
-            countries: route.countries || [],
-            version: version ? version.version_number : null,
-            sections: sections.length,
-            totalDistanceM,
-            geojson,
-          });
-        }
-      } catch (err) {
-        console.error("Fout bij laden route:", {
-          message: err.message,
-          details: err.details,
-          hint: err.hint,
-          code: err.code,
-        });
-
-        if (!cancelled) {
-          setError(err.message || "De route kon niet geladen worden.");
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      }
-    }
-
-    loadRoute();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedRouteId]);
-
-  // 3. Kaartgrenzen berekenen op basis van alle segmenten
   const bounds = useMemo(() => {
-    if (!routeData || routeData.geojson.features.length === 0) return null;
-
-    const layer = L.geoJSON(routeData.geojson);
-    return layer.getBounds();
+    const features = routeData.flatMap((route) => route.geojson.features);
+    if (features.length === 0) return null;
+    return L.geoJSON({ type: "FeatureCollection", features }).getBounds();
   }, [routeData]);
 
-  const lineStyle = useMemo(
-    () => ({
-      color: "#dc4545",
-      weight: 4,
-      opacity: 0.9,
-      lineCap: "round",
-      lineJoin: "round",
-    }),
-    [],
-  );
-
-  const popupOptions = useMemo(
-    () => ({
-      closeButton: true,
-      closeOnEscapeKey: true,
-      closeOnClick: false,
-      direction: "auto",
-    }),
-    [],
-  );
-
-  const onEachFeature = useCallback(
-    (feature, layer) => {
-      const props = feature.properties || {};
-      const distanceKm =
-        props.distance_m != null ? (props.distance_m / 1000).toFixed(1) : null;
-
-      const content = `
-        <div class="route-popup-content">
-          <div class="route-popup-route">${routeData?.name ?? ""}</div>
-          <div class="route-popup-label">Segment ${props.order}</div>
-          ${props.name ? `<div class="route-popup-name">${props.name}</div>` : ""}
-          <div class="route-popup-distance">
-            ${distanceKm != null ? distanceKm + " km" : "Afstand onbekend"}
-          </div>
-          ${routeData?.version != null ? `<div class="route-popup-version">Versie ${routeData.version}</div>` : ""}
-        </div>
-      `;
-
-      layer.bindPopup(content, popupOptions);
-
-      layer.on({
-        mouseover: (e) => {
-          const target = e.target;
-          target.setStyle({ color: "#9bc6a3", weight: 6 });
-          target.bringToFront();
-        },
-        mouseout: (e) => {
-          const target = e.target;
-          target.setStyle(lineStyle);
-        },
-      });
-    },
-    [routeData, popupOptions, lineStyle],
-  );
+  const totalSections = routeData.reduce((total, route) => total + route.sections, 0);
 
   return (
     <div className="standard-page">
@@ -268,30 +268,30 @@ export default function MapPage() {
             <span className="eyebrow-line" />
             EUROPEAN TRAIL NETWORK
           </div>
-
           <h1>
             Explore the <em>map.</em>
           </h1>
-
           <p>
             Bekijk je afgelegde trajecten en ontdek nieuwe langeafstandsroutes.
           </p>
         </div>
 
-        <div className="map-legend">
-          <span>
-            <i className="legend-green" style={{ background: "#16a34a" }} />
-            Completed
-          </span>
-
-          <span>
-            <i className="legend-grey" style={{ background: "#dc4545" }} />
-            Not yet walked
-          </span>
-        </div>
+        {routeData.length > 0 && (
+          <div className="map-legend" aria-label="Routes op de kaart">
+            {routeData.map((route, index) => (
+              <span key={route.id}>
+                <i style={{ background: route.color }}>
+                  {route.slug ? route.slug.toUpperCase() : index + 1}
+                </i>
+              </span>
+            ))}
+          </div>
+        )}
       </div>
 
-      {routes.length === 0 && (
+      {error && <div className="route-page-message route-page-error">{error}</div>}
+
+      {!loading && !error && routeData.length === 0 && (
         <div className="map-empty-wrap">
           <div className="map-empty-content">
             <div className="map-empty-icon">
@@ -306,116 +306,100 @@ export default function MapPage() {
         </div>
       )}
 
-      {routes.length > 0 && (
-        <div className="route-selector-wrap">
-          <label className="route-selector-label">Route</label>
-          <select
-            className="route-selector"
-            value={selectedRouteId}
-            onChange={(e) => setSelectedRouteId(e.target.value)}
+      {(loading || routeData.length > 0) && (
+        <div className="full-map-wrap">
+          <MapContainer
+            center={[48.2, 8.5]}
+            zoom={4}
+            scrollWheelZoom={true}
+            preferCanvas={true}
+            className="leaflet-map"
           >
-            {routes.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
+            <TileLayer
+              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+            />
 
-      {routeData && (
-        <div className="route-info-panel">
-          <div className="route-info-grid">
-            <div className="route-info-item">
-              <span className="route-info-label">Route</span>
-              <span className="route-info-value">{routeData.name}</span>
-            </div>
-            <div className="route-info-item">
-              <span className="route-info-label">Totale afstand</span>
-              <span className="route-info-value">
-                {routeData.totalDistanceM > 0
-                  ? (routeData.totalDistanceM / 1000).toFixed(2) + " km"
-                  : "onbekend"}
-              </span>
-            </div>
-            <div className="route-info-item">
-              <span className="route-info-label">Segmenten</span>
-              <span className="route-info-value">{routeData.sections}</span>
-            </div>
-            <div className="route-info-item">
-              <span className="route-info-label">GPS-punten</span>
-              <span className="route-info-value">onbekend</span>
-            </div>
-            <div className="route-info-item">
-              <span className="route-info-label">Landen</span>
-              <span className="route-info-value">
-                {routeData.countries.length
-                  ? routeData.countries.join(", ")
-                  : "onbekend"}
-              </span>
-            </div>
-            <div className="route-info-item">
-              <span className="route-info-label">Versie</span>
-              <span className="route-info-value">
-                {routeData.version != null ? routeData.version : "onbekend"}
-              </span>
-            </div>
-          </div>
-        </div>
-      )}
+            {routeData.map(
+              (route) =>
+                route.geojson.features.length > 0 && (
+                  <GeoJSON
+                    key={`${route.id}-${route.version}`}
+                    data={route.geojson}
+                    style={{
+                      color: route.color,
+                      weight: 4,
+                      opacity: 0.9,
+                      lineCap: "round",
+                      lineJoin: "round",
+                    }}
+                    onEachFeature={(feature, layer) => {
+                      const properties = feature.properties || {};
+                      const distanceKm =
+                        properties.distance_m == null
+                          ? "Afstand onbekend"
+                          : `${(properties.distance_m / 1000).toFixed(1)} km`;
+                      const sectionName = properties.name
+                        ? `<div class="route-popup-name">${escapeHtml(properties.name)}</div>`
+                        : "";
+                      const version =
+                        properties.version == null
+                          ? ""
+                          : `<div class="route-popup-version">Versie ${escapeHtml(properties.version)}</div>`;
+                      const content = `
+                        <div class="route-popup-content">
+                          <div class="route-popup-route">${escapeHtml(properties.routeName)}</div>
+                          <div class="route-popup-label">Segment ${escapeHtml(properties.order)}</div>
+                          ${sectionName}
+                          <div class="route-popup-distance">${distanceKm}</div>
+                          ${version}
+                        </div>
+                      `;
 
-      <div className="full-map-wrap">
-        <MapContainer
-          center={[48.2, 8.5]}
-          zoom={4}
-          scrollWheelZoom={true}
-          className="leaflet-map"
-        >
-          <TileLayer
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-          />
+                      layer.bindPopup(content, {
+                        closeButton: true,
+                        closeOnEscapeKey: true,
+                        closeOnClick: false,
+                        direction: "auto",
+                      });
+                      layer.on({
+                        mouseover: (event) => {
+                          event.target.setStyle({ color: "#9bc6a3", weight: 6 });
+                          event.target.bringToFront();
+                        },
+                        mouseout: (event) => {
+                          event.target.setStyle({
+                            color: route.color,
+                            weight: 4,
+                            opacity: 0.9,
+                            lineCap: "round",
+                            lineJoin: "round",
+                          });
+                        },
+                      });
+                    }}
+                  />
+                ),
+            )}
 
-          {routeData && routeData.geojson.features.length > 0 && (
-            <>
-              <GeoJSON
-                data={routeData.geojson}
-                style={lineStyle}
-                onEachFeature={onEachFeature}
-              />
+            <FitBounds bounds={bounds} />
+          </MapContainer>
 
-              <FitBounds bounds={bounds} />
-            </>
-          )}
-
-          {routeData && routeData.geojson.features.length === 0 && (
-            <div className="map-empty-note">
-              Geen segmenten beschikbaar voor deze route.
+          {loading && (
+            <div className="map-overlay-note">
+              <MapPin size={15} />
+              Routes worden geladen...
             </div>
           )}
-        </MapContainer>
 
-        {loading && (
-          <div className="map-overlay-note">
-            <MapPin size={15} />
-            Route wordt geladen...
-          </div>
-        )}
-
-        {error && (
-          <div className="map-overlay-note">
-            Fout bij laden van route: {error}
-          </div>
-        )}
-
-        {routeData && (
-          <div className="map-overlay-note">
-            <MapPin size={15} />
-            {routeData.name} · {routeData.sections} segmenten · versie{" "}
-            {routeData.version != null ? routeData.version : "onbekend"}
-          </div>
-        )}
-      </div>
+          {!loading && !error && (
+            <div className="map-overlay-note">
+              <MapPin size={15} />
+              {routeData.length} routes · {totalSections} segmenten
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

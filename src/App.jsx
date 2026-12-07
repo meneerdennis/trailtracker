@@ -9,6 +9,7 @@ import Activities from "./pages/Activities";
 import ImportPage from "./pages/ImportPage";
 import Settings from "./pages/Settings";
 import Login from "./pages/Login";
+import RouteAdmin from "./pages/RouteAdmin";
 
 import { useAuth } from "./contexts/AuthContext";
 
@@ -32,6 +33,7 @@ function ProtectedApp() {
         <Route path="/activities" element={<Activities />} />
         <Route path="/import" element={<ImportPage />} />
         <Route path="/settings" element={<Settings />} />
+        <Route path="/admin/routes" element={<RouteAdmin />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Layout>

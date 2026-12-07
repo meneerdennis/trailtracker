@@ -7,6 +7,7 @@ const WAYMARKED_API =
 
 // Routes to import: name, slug, and OSM relation ID.
 const ROUTES: Record<string, { name: string; slug: string; osmRelationId: number }> = {
+  "gr5": { name: "GR5 - Sentier de l'Europe", slug: "gr5", osmRelationId: 4580796 },
   "munich-venice": { name: "Dream path Munich - Venice", slug: "munich-venice", osmRelationId: 1736379 },
   "e1": { name: "European long distance path E1", slug: "e1", osmRelationId: 371743 },
   "e2": { name: "European long distance path E2", slug: "e2", osmRelationId: 1956169 },
@@ -34,6 +35,13 @@ const corsHeaders = {
     "authorization, x-client-info, apikey, content-type, x-sync-secret",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+}
 
 async function fetchWaymarkedRoute(relationId: number): Promise<any> {
   const response = await fetch(`${WAYMARKED_API}/${relationId}`, {
@@ -244,92 +252,306 @@ serve(async (req) => {
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  const syncSecret = Deno.env.get("SYNC_SECRET");
-
-  if (!supabaseUrl || !supabaseServiceKey || !syncSecret) {
-    return new Response(
-      JSON.stringify({ success: false, error: "Supabase or sync-secret configuration is missing." }),
-      {
-        status: 500,
-        headers: {
-          ...corsHeaders,
-          "Content-Type": "application/json",
-        },
-      }
+  if (!supabaseUrl || !supabaseServiceKey) {
+    return jsonResponse(
+      { success: false, error: "Supabase configuration is missing." },
+      500,
     );
   }
-
-  if (req.headers.get("x-sync-secret") !== syncSecret) {
-    return new Response(
-      JSON.stringify({ success: false, error: "Unauthorized." }),
-      {
-        status: 401,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      },
-    );
-  }
-
-  const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
   let body: any;
   try {
     body = await req.json();
   } catch {
-    return new Response(
-      JSON.stringify({ success: false, error: "Request body must be valid JSON." }),
-      {
-        status: 400,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      },
+    return jsonResponse(
+      { success: false, error: "Request body must be valid JSON." },
+      400,
     );
   }
   if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return new Response(
-      JSON.stringify({ success: false, error: "Request body must be a JSON object." }),
-      {
-        status: 400,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      },
+    return jsonResponse(
+      { success: false, error: "Request body must be a JSON object." },
+      400,
     );
   }
 
+  const supabase = createClient(supabaseUrl, supabaseServiceKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+  const action = body.action || "sync";
+  const adminActions = ["admin_status", "register_route", "sync_route"];
+
+  if (!adminActions.includes(action) && action !== "sync") {
+    return jsonResponse({ success: false, error: "Unknown action." }, 400);
+  }
+
+  if (adminActions.includes(action)) {
+    const token = (req.headers.get("authorization") || "").match(
+      /^Bearer\s+(.+)$/i,
+    )?.[1];
+    if (!token) {
+      return jsonResponse({ success: false, error: "Unauthorized." }, 401);
+    }
+
+    const { data: userData, error: userError } =
+      await supabase.auth.getUser(token);
+    if (userError || !userData.user) {
+      return jsonResponse({ success: false, error: "Unauthorized." }, 401);
+    }
+
+    const { data: admin, error: adminError } = await supabase
+      .from("route_admins")
+      .select("user_id")
+      .eq("user_id", userData.user.id)
+      .maybeSingle();
+
+    if (adminError) {
+      console.error("Route admin lookup failed:", adminError.message);
+      return jsonResponse(
+        { success: false, error: "Route admin access could not be checked." },
+        500,
+      );
+    }
+
+    if (action === "admin_status") {
+      return jsonResponse({ isAdmin: Boolean(admin) });
+    }
+    if (!admin) {
+      return jsonResponse(
+        { success: false, error: "You are not allowed to manage routes." },
+        403,
+      );
+    }
+  } else {
+    const syncSecret = Deno.env.get("SYNC_SECRET");
+    if (!syncSecret) {
+      return jsonResponse(
+        { success: false, error: "The route sync secret is not configured." },
+        500,
+      );
+    }
+    if (req.headers.get("x-sync-secret") !== syncSecret) {
+      return jsonResponse({ success: false, error: "Unauthorized." }, 401);
+    }
+  }
+
+  const cachedSourceData = new Map<string, any>();
+  if (action === "register_route") {
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    const slug = typeof body.slug === "string" ? body.slug.trim() : "";
+    const relationId = Number(body.osmRelationId);
+
+    if (
+      !name ||
+      name.length > 160 ||
+      !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) ||
+      slug.length > 100 ||
+      !Number.isSafeInteger(relationId) ||
+      relationId < 1
+    ) {
+      return jsonResponse(
+        {
+          success: false,
+          error: "Provide a route name, valid slug, and positive OSM relation ID.",
+        },
+        400,
+      );
+    }
+
+    if (
+      ROUTES[slug] ||
+      Object.values(ROUTES).some((route) => route.osmRelationId === relationId)
+    ) {
+      return jsonResponse(
+        {
+          success: false,
+          error: "That slug or OSM relation is already registered.",
+        },
+        409,
+      );
+    }
+
+    const { data: sameSlug, error: slugLookupError } = await supabase
+      .from("routes")
+      .select("id")
+      .eq("slug", slug)
+      .maybeSingle();
+    if (slugLookupError) {
+      console.error("Route slug lookup failed:", slugLookupError.message);
+      return jsonResponse(
+        { success: false, error: "Could not check whether that slug exists." },
+        500,
+      );
+    }
+    if (sameSlug) {
+      return jsonResponse(
+        { success: false, error: "A route with that slug already exists." },
+        409,
+      );
+    }
+
+    const { data: sameRelation, error: relationLookupError } = await supabase
+      .from("routes")
+      .select("id")
+      .eq("osm_relation_id", relationId)
+      .maybeSingle();
+    if (relationLookupError) {
+      console.error("OSM relation lookup failed:", relationLookupError.message);
+      return jsonResponse(
+        { success: false, error: "Could not check whether that relation exists." },
+        500,
+      );
+    }
+    if (sameRelation) {
+      return jsonResponse(
+        { success: false, error: "That OSM relation is already registered." },
+        409,
+      );
+    }
+
+    let sourceData: any;
+    try {
+      sourceData = await fetchWaymarkedRoute(relationId);
+    } catch (registrationError) {
+      const message =
+        registrationError instanceof Error
+          ? registrationError.message
+          : String(registrationError);
+      console.error(`OSM relation validation failed for ${slug}:`, message);
+      return jsonResponse({ success: false, error: message }, 422);
+    }
+    cachedSourceData.set(slug, sourceData);
+    const countriesRaw = sourceData.tags?.country || "";
+    const countries = countriesRaw
+      ? countriesRaw
+          .split(";")
+          .map((country: string) => country.trim())
+          .filter(Boolean)
+      : [];
+    const { error: insertError } = await supabase.from("routes").insert({
+      name,
+      slug,
+      osm_relation_id: relationId,
+      route_type: "hiking",
+      countries,
+      description:
+        sourceData.description ||
+        sourceData.tags?.description ||
+        `Langeafstandsroute ${name}`,
+      source: "OpenStreetMap / Waymarked Trails",
+      source_url: `https://hiking.waymarkedtrails.org/#route?id=${relationId}`,
+      source_version: "waymarked-pending",
+    });
+    if (insertError) {
+      console.error(`Route insertion failed for ${slug}:`, insertError.message);
+      return jsonResponse(
+        { success: false, error: "The route could not be saved." },
+        500,
+      );
+    }
+  }
+
   const slugs: string[] = [];
-  if (body.all) {
+  if (action === "register_route" || action === "sync_route") {
+    if (
+      typeof body.slug !== "string" ||
+      !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(body.slug)
+    ) {
+      return jsonResponse(
+        { success: false, error: "Provide a valid route slug." },
+        400,
+      );
+    }
+    slugs.push(body.slug);
+  } else if (body.all) {
     Object.keys(ROUTES).forEach((s) => slugs.push(s));
+    const { data: registeredRoutes, error: registeredRoutesError } =
+      await supabase
+          .from("routes")
+          .select("slug")
+          .not("osm_relation_id", "is", null);
+    if (registeredRoutesError) {
+      return jsonResponse(
+        { success: false, error: registeredRoutesError.message },
+        500,
+      );
+    }
+    for (const route of registeredRoutes || []) {
+      if (route.slug && !slugs.includes(route.slug)) slugs.push(route.slug);
+    }
   } else if (body.slug) {
+    if (typeof body.slug !== "string") {
+      return jsonResponse(
+        { success: false, error: "Route slug must be a string." },
+        400,
+      );
+    }
     slugs.push(body.slug);
   } else if (body.slugs && Array.isArray(body.slugs)) {
+    if (body.slugs.some((slug: unknown) => typeof slug !== "string")) {
+      return jsonResponse(
+        { success: false, error: "Route slugs must be strings." },
+        400,
+      );
+    }
     slugs.push(...body.slugs);
   } else {
-    return new Response(
-      JSON.stringify({
+    const { data: registeredRoutes, error: registeredRoutesError } =
+      await supabase
+      .from("routes")
+      .select("slug")
+      .not("osm_relation_id", "is", null);
+    if (registeredRoutesError) {
+      return jsonResponse(
+        { success: false, error: registeredRoutesError.message },
+        500,
+      );
+    }
+    return jsonResponse(
+      {
         success: false,
         error: "Geef 'slug' of 'slugs' of 'all: true' op in de request body.",
-        availableSlugs: Object.keys(ROUTES),
-      }),
-      {
-        status: 400,
-        headers: {
-          ...corsHeaders,
-          "Content-Type": "application/json",
-        },
-      }
+        availableSlugs: [
+          ...new Set([
+            ...Object.keys(ROUTES),
+            ...(registeredRoutes || []).map((route) => route.slug),
+          ]),
+        ],
+      },
+      400,
     );
   }
 
   const results: any[] = [];
 
   for (const slug of slugs) {
-    const route = ROUTES[slug];
-    if (!route) {
-      results.push({ slug, status: "error", error: "onbekende slug" });
-      continue;
-    }
-
+    let route = ROUTES[slug];
     try {
+      if (!route) {
+        const { data: registeredRoute, error: routeLookupError } =
+          await supabase
+            .from("routes")
+            .select("name, slug, osm_relation_id")
+            .eq("slug", slug)
+            .not("osm_relation_id", "is", null)
+            .maybeSingle();
+        if (routeLookupError) throw routeLookupError;
+        if (!registeredRoute) {
+          results.push({ slug, status: "error", error: "onbekende slug" });
+          continue;
+        }
+        route = {
+          name: registeredRoute.name,
+          slug: registeredRoute.slug,
+          osmRelationId: Number(registeredRoute.osm_relation_id),
+        };
+      }
+
       console.log(`Processing: ${route.name} (${slug})`);
 
-      const sourceData = await fetchWaymarkedRoute(route.osmRelationId);
+      const sourceData =
+        cachedSourceData.get(slug) ||
+        await fetchWaymarkedRoute(route.osmRelationId);
       const { sections, pointCount } = buildSections(sourceData, route.name);
       const tags = sourceData.tags || {};
       const geometryHash = await hashSections(sections);
@@ -359,6 +581,7 @@ serve(async (req) => {
           .insert({
             name: route.name,
             slug: route.slug,
+            osm_relation_id: route.osmRelationId,
             route_type: "hiking",
             countries,
             description: sourceData.description || tags.description ||
@@ -402,6 +625,7 @@ serve(async (req) => {
         const { error: sourceUpdateError } = await supabase
           .from("routes")
           .update({
+            osm_relation_id: route.osmRelationId,
             source: "OpenStreetMap / Waymarked Trails",
             source_url: `https://hiking.waymarkedtrails.org/#route?id=${route.osmRelationId}`,
             source_version: `waymarked-sha256:${geometryHash}`,
@@ -555,6 +779,7 @@ serve(async (req) => {
       const { error: sourceUpdateError } = await supabase
         .from("routes")
         .update({
+          osm_relation_id: route.osmRelationId,
           source: "OpenStreetMap / Waymarked Trails",
           source_url: `https://hiking.waymarkedtrails.org/#route?id=${route.osmRelationId}`,
           source_version: `waymarked-sha256:${geometryHash}`,
@@ -595,8 +820,8 @@ serve(async (req) => {
       }
       console.error(`Error processing ${slug}:`, errMsg);
       results.push({
-        route: route.name,
-        slug: route.slug,
+        route: route?.name || slug,
+        slug: route?.slug || slug,
         status: "error",
         error: errMsg,
         stack: errStack,

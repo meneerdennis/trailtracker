@@ -37,10 +37,29 @@ The build uses a relative public URL (`./`), and the app uses hash-based routes 
 
 ## Current status
 
-TrailTracker uses React as the frontend, Parcel as the bundler, and Supabase with PostGIS as the backend and database. The GR5 and European long-distance paths E1-E12 are imported and available on the interactive map.
+TrailTracker uses React as the frontend, Parcel as the bundler, and Supabase with PostGIS as the backend and database. GR5 and European long-distance paths E1-E12 are synchronized from Waymarked Trails and available on the interactive map.
 
 ## Route synchronization
 
-The `sync-gr-routes` Supabase Edge Function imports route geometry from Waymarked Trails for the registered OSM relations. It creates a new route version only when the geometry changes. Monthly checks for E1–E12 are staggered across days 1–12 at 03:00 UTC by the migration in `supabase/migrations`.
+The `sync-gr-routes` Supabase Edge Function imports route geometry from Waymarked Trails for the registered OSM relations. It creates a new route version only when the geometry changes. Monthly checks for E1–E12 and GR5 are staggered across days 1–13 at 03:00 UTC by migrations in `supabase/migrations`.
 
 The function requires the `SYNC_SECRET` Edge Function secret. The same value is stored in Supabase Vault as `trailtracker_sync_secret` for the scheduled jobs. Keep both values in sync when rotating the secret, and never commit either value.
+
+## Route administration
+
+Apply the migration and deploy the updated Edge Function:
+
+```powershell
+supabase db push
+supabase functions deploy sync-gr-routes
+```
+
+Then add your signed-in Supabase user as an administrator in the Supabase SQL editor:
+
+```sql
+INSERT INTO public.route_admins (user_id)
+SELECT id FROM auth.users WHERE email = 'you@example.com'
+ON CONFLICT (user_id) DO NOTHING;
+```
+
+The `route_admins` table is not exposed to browser clients. The `sync-gr-routes` Edge Function checks the authenticated user against this table before allowing route registration or manual synchronization. Open **Routebeheer** in the app, enter a route name and OSM relation ID, and submit to import it from Waymarked Trails. New routes are immediately available in the route library and map; use the route's **Synchroniseren** action to refresh its geometry later.

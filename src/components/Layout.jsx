@@ -10,6 +10,7 @@ import {
   Upload,
   Footprints,
   LogOut,
+  Route,
 } from "lucide-react";
 
 import { useAuth } from "../contexts/AuthContext";
@@ -20,6 +21,7 @@ const links = [
   { to: "/trails", label: "Routes", icon: Compass },
   { to: "/activities", label: "Activiteiten", icon: Activity },
   { to: "/import", label: "Importeren", icon: Upload },
+  { to: "/admin/routes", label: "Routebeheer", icon: Route },
 ];
 
 export default function Layout({ children }) {
