@@ -78,7 +78,7 @@ function calculateDistance(a: [number, number], b: [number, number]): number {
   return 2 * radius * Math.asin(Math.sqrt(h));
 }
 
-function buildSections(routeData: any, routeName: string) {
+function buildRouteGeometry(routeData: any, routeName: string) {
   const paths: any[][] = [];
   const pending = [routeData.route];
 
@@ -115,7 +115,8 @@ function buildSections(routeData: any, routeName: string) {
   const earthRadiusM = 6_378_137;
   const maxMercatorCoordinate = 20_037_508.342789244;
   let pointCount = 0;
-  const sections: any[] = [];
+  let distanceM = 0;
+  const lines: [number, number][][] = [];
 
   function toCoordinate(point: any, wayId: number): [number, number] {
     const x = Number(point[0]);
@@ -138,24 +139,14 @@ function buildSections(routeData: any, routeName: string) {
     return [lon, lat];
   }
 
-  function addSection(coordinates: [number, number][]) {
+  function addLine(coordinates: [number, number][]) {
     if (coordinates.length < 2) return;
 
-    let distanceM = 0;
     for (let i = 1; i < coordinates.length; i++) {
       distanceM += calculateDistance(coordinates[i - 1], coordinates[i]);
     }
 
-    const coordinateText = coordinates
-      .map(([lon, lat]) => `${lon} ${lat}`)
-      .join(", ");
-
-    sections.push({
-      section_order: sections.length + 1,
-      name: `${routeName} - segment ${sections.length + 1}`,
-      distance_m: distanceM,
-      geom: `SRID=4326;LINESTRING(${coordinateText})`,
-    });
+    lines.push(coordinates);
     pointCount += coordinates.length;
   }
 
@@ -190,7 +181,7 @@ function buildSections(routeData: any, routeName: string) {
           reverse = true;
           skip = 1;
         } else {
-          addSection(line);
+          addLine(line);
           line = [];
         }
       }
@@ -208,14 +199,98 @@ function buildSections(routeData: any, routeName: string) {
       }
     }
 
-    addSection(line);
+    addLine(line);
   }
 
-  return { sections, pointCount };
+  if (lines.length === 0) {
+    throw new Error(`Waymarked Trails returned no usable geometry for ${routeName}.`);
+  }
+
+  const geometry = lines.length === 1
+    ? { type: "LineString", coordinates: lines[0] }
+    : { type: "MultiLineString", coordinates: lines };
+  return { geometry, lines, distanceM, pointCount };
 }
 
-async function hashSections(sections: any[]): Promise<string> {
-  const content = sections.map((section) => section.geom).join("\n");
+function simplifyLine(
+  coordinates: [number, number][],
+  toleranceM = 25,
+): [number, number][] {
+  if (coordinates.length <= 2) return coordinates;
+
+  const radiusM = 6_378_137;
+  const maxLatitude = 85.0511287798066;
+  const projected = coordinates.map(([longitude, latitude]) => {
+    const clampedLatitude = Math.max(
+      -maxLatitude,
+      Math.min(maxLatitude, latitude),
+    );
+    const latitudeRadians = clampedLatitude * Math.PI / 180;
+    return [
+      radiusM * longitude * Math.PI / 180,
+      radiusM * Math.log(Math.tan(Math.PI / 4 + latitudeRadians / 2)),
+    ];
+  });
+  const keep = new Uint8Array(coordinates.length);
+  const pending: [number, number][] = [[0, coordinates.length - 1]];
+  const toleranceSquared = toleranceM * toleranceM;
+  keep[0] = 1;
+  keep[coordinates.length - 1] = 1;
+
+  while (pending.length > 0) {
+    const [start, end] = pending.pop()!;
+    const [startX, startY] = projected[start];
+    const [endX, endY] = projected[end];
+    const deltaX = endX - startX;
+    const deltaY = endY - startY;
+    const lengthSquared = deltaX * deltaX + deltaY * deltaY;
+    let furthestIndex = -1;
+    let furthestDistanceSquared = toleranceSquared;
+
+    for (let index = start + 1; index < end; index += 1) {
+      const [x, y] = projected[index];
+      const fraction = lengthSquared === 0
+        ? 0
+        : Math.max(
+          0,
+          Math.min(
+            1,
+            ((x - startX) * deltaX + (y - startY) * deltaY) /
+              lengthSquared,
+          ),
+        );
+      const closestX = startX + fraction * deltaX;
+      const closestY = startY + fraction * deltaY;
+      const distanceX = x - closestX;
+      const distanceY = y - closestY;
+      const distanceSquared = distanceX * distanceX + distanceY * distanceY;
+
+      if (distanceSquared > furthestDistanceSquared) {
+        furthestDistanceSquared = distanceSquared;
+        furthestIndex = index;
+      }
+    }
+
+    if (furthestIndex !== -1) {
+      keep[furthestIndex] = 1;
+      pending.push([start, furthestIndex], [furthestIndex, end]);
+    }
+  }
+
+  return coordinates.filter((_, index) => keep[index] === 1);
+}
+
+function buildMapGeometry(lines: [number, number][][]) {
+  const simplifiedLines = lines.map((line) => simplifyLine(line));
+  return simplifiedLines.length === 1
+    ? { type: "LineString", coordinates: simplifiedLines[0] }
+    : { type: "MultiLineString", coordinates: simplifiedLines };
+}
+
+async function hashGeometry(lines: [number, number][][]): Promise<string> {
+  const content = lines
+    .map((line) => `SRID=4326;LINESTRING(${line.map(([lon, lat]) => `${lon} ${lat}`).join(", ")})`)
+    .join("\n");
   const digest = await crypto.subtle.digest(
     "SHA-256",
     new TextEncoder().encode(content),
@@ -552,9 +627,13 @@ serve(async (req) => {
       const sourceData =
         cachedSourceData.get(slug) ||
         await fetchWaymarkedRoute(route.osmRelationId);
-      const { sections, pointCount } = buildSections(sourceData, route.name);
+      const { geometry, lines, distanceM, pointCount } = buildRouteGeometry(
+        sourceData,
+        route.name,
+      );
+      const mapGeometry = buildMapGeometry(lines);
       const tags = sourceData.tags || {};
-      const geometryHash = await hashSections(sections);
+      const geometryHash = await hashGeometry(lines);
       const hashMarker = `Waymarked Trails geometry sha256:${geometryHash}`;
 
       // Check if route already exists
@@ -600,26 +679,17 @@ serve(async (req) => {
 
       const { data: currentVersion, error: currentVersionError } = await supabase
         .from("route_versions")
-        .select("id, version_number, change_summary")
+        .select(
+          "id, version_number, change_summary, geometry_geojson",
+        )
         .eq("route_id", routeData.id)
         .eq("is_current", true)
         .maybeSingle();
 
       if (currentVersionError) throw currentVersionError;
 
-      let existingSections: any[] = [];
-      if (currentVersion) {
-        const { data, error: sectionsLookupError } = await supabase
-          .from("route_sections")
-          .select("id, distance_m")
-          .eq("route_version_id", currentVersion.id);
-
-        if (sectionsLookupError) throw sectionsLookupError;
-        existingSections = data || [];
-      }
-
       if (
-        existingSections.length > 0 &&
+        currentVersion?.geometry_geojson &&
         currentVersion?.change_summary?.includes(hashMarker)
       ) {
         const { error: sourceUpdateError } = await supabase
@@ -644,10 +714,17 @@ serve(async (req) => {
 
       const legacyPlaceholder = currentVersion?.change_summary?.startsWith(
         "Geïmporteerd vanuit OSM relation",
-      ) && existingSections.length === 1 && existingSections[0].distance_m == null;
-      const createVersion = !currentVersion || existingSections.length > 0;
+      ) && !currentVersion.geometry_geojson;
+      const createVersion = !currentVersion || Boolean(currentVersion.geometry_geojson);
       let versionData: any = currentVersion;
       let newVersionCreated = false;
+      const versionValues = {
+        geometry_geojson: geometry,
+        map_geometry_geojson: mapGeometry,
+        distance_m: distanceM,
+        point_count: pointCount,
+        change_summary: `${hashMarker}; imported from OSM relation ${route.osmRelationId}`,
+      };
 
       if (createVersion) {
         const { data: latestVersion, error: latestVersionError } = await supabase
@@ -666,7 +743,7 @@ serve(async (req) => {
             route_id: routeData.id,
             version_number: (latestVersion?.version_number || 0) + 1,
             source_timestamp: null,
-            change_summary: `${hashMarker}; imported from OSM relation ${route.osmRelationId}`,
+            ...versionValues,
             is_current: false,
           })
           .select("id, version_number")
@@ -675,42 +752,16 @@ serve(async (req) => {
         if (newVersionError) throw newVersionError;
         versionData = newVersion;
         newVersionCreated = true;
-      }
+      } else {
+        const { data: updatedVersion, error: versionUpdateError } = await supabase
+          .from("route_versions")
+          .update(versionValues)
+          .eq("id", versionData.id)
+          .select("id, version_number")
+          .single();
 
-      const sectionRows = sections.map((section) => ({
-        route_id: routeData.id,
-        route_version_id: versionData.id,
-        ...section,
-      }));
-
-      for (let offset = 0; offset < sectionRows.length; offset += 200) {
-        const { error: insertSectionsError } = await supabase
-          .from("route_sections")
-          .insert(sectionRows.slice(offset, offset + 200));
-
-        if (insertSectionsError) {
-          const { error: cleanupError } = await supabase
-            .from("route_sections")
-            .delete()
-            .eq("route_version_id", versionData.id);
-          if (cleanupError) {
-            throw new Error(
-              `Section insert failed: ${insertSectionsError.message}; cleanup failed: ${cleanupError.message}`,
-            );
-          }
-          if (newVersionCreated) {
-            const { error: versionCleanupError } = await supabase
-              .from("route_versions")
-              .delete()
-              .eq("id", versionData.id);
-            if (versionCleanupError) {
-              throw new Error(
-                `Section insert failed: ${insertSectionsError.message}; version cleanup failed: ${versionCleanupError.message}`,
-              );
-            }
-          }
-          throw insertSectionsError;
-        }
+        if (versionUpdateError) throw versionUpdateError;
+        versionData = updatedVersion;
       }
 
       if (newVersionCreated) {
@@ -721,17 +772,13 @@ serve(async (req) => {
             .eq("id", currentVersion.id);
 
           if (deactivateError) {
-            const { error: sectionCleanupError } = await supabase
-              .from("route_sections")
-              .delete()
-              .eq("route_version_id", versionData.id);
             const { error: versionCleanupError } = await supabase
               .from("route_versions")
               .delete()
               .eq("id", versionData.id);
-            if (sectionCleanupError || versionCleanupError) {
+            if (versionCleanupError) {
               throw new Error(
-                `Could not deactivate the previous version: ${deactivateError.message}; cleanup failed: ${sectionCleanupError?.message || versionCleanupError?.message}`,
+                `Could not deactivate the previous version: ${deactivateError.message}; cleanup failed: ${versionCleanupError.message}`,
               );
             }
             throw deactivateError;
@@ -752,15 +799,11 @@ serve(async (req) => {
               .eq("id", currentVersion.id);
             rollbackError = error;
           }
-          const { error: sectionCleanupError } = await supabase
-            .from("route_sections")
-            .delete()
-            .eq("route_version_id", versionData.id);
           const { error: versionCleanupError } = await supabase
             .from("route_versions")
             .delete()
             .eq("id", versionData.id);
-          if (rollbackError || sectionCleanupError || versionCleanupError) {
+          if (rollbackError || versionCleanupError) {
             throw new Error(
               `Could not activate the new version: ${activateError.message}; rollback or cleanup failed.`,
             );
@@ -768,12 +811,7 @@ serve(async (req) => {
           throw activateError;
         }
       } else {
-        const { error: summaryError } = await supabase
-          .from("route_versions")
-          .update({ change_summary: `${hashMarker}; imported from OSM relation ${route.osmRelationId}` })
-          .eq("id", versionData.id);
-
-        if (summaryError) throw summaryError;
+        versionData.version_number = currentVersion.version_number;
       }
 
       const { error: sourceUpdateError } = await supabase
@@ -795,11 +833,10 @@ serve(async (req) => {
           ? "imported"
           : legacyPlaceholder
           ? "replaced_placeholder"
-          : existingSections.length > 0
+          : createVersion
           ? "updated"
-          : "filled_missing_sections",
+          : "filled_missing_geometry",
         version: versionData.version_number,
-        sections: sections.length,
         points: pointCount,
         hasGeometry: true,
       });

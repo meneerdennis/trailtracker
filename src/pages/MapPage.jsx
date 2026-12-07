@@ -4,6 +4,7 @@ import { MapPin } from "lucide-react";
 import * as L from "leaflet";
 
 import { supabase } from "../supabaseClient";
+import { readCachedRoutes, writeCachedRoutes } from "../services/routeCache";
 
 import "leaflet/dist/leaflet.css";
 
@@ -17,6 +18,8 @@ const ROUTE_COLORS = [
   "#8b9b45",
   "#d47743",
 ];
+
+const ROUTE_CACHE_TTL = 60 * 60 * 1000;
 
 function FitBounds({ bounds }) {
   const map = useMap();
@@ -43,93 +46,6 @@ function escapeHtml(value) {
   });
 }
 
-function parseGeometry(value) {
-  if (!value) return null;
-  if (typeof value !== "string") return value;
-
-  try {
-    return JSON.parse(value);
-  } catch {
-    const text = value.trim();
-    const lineString = text.match(/^(?:SRID=\d+;)?LINESTRING\s*\((.*)\)$/i);
-    if (lineString) {
-      const coordinates = lineString[1].split(",").map((coordinate) => {
-        const values = coordinate.trim().split(/\s+/).map(Number);
-        if (
-          values.length < 2 ||
-          values.some((number) => !Number.isFinite(number))
-        ) {
-          throw new Error("Invalid coordinates in route section geometry.");
-        }
-        return values.slice(0, 2);
-      });
-
-      return { type: "LineString", coordinates };
-    }
-
-    const hex = text.startsWith("\\x") ? text.slice(2) : text;
-    if (!/^(?:[0-9a-f]{2})+$/i.test(hex)) {
-      throw new Error("Unsupported route section geometry format.");
-    }
-
-    const bytes = Uint8Array.from(
-      hex.match(/.{2}/g).map((byte) => Number.parseInt(byte, 16)),
-    );
-    const view = new DataView(bytes.buffer);
-    let offset = 0;
-    const ensureBytes = (length) => {
-      if (offset + length > bytes.length) {
-        throw new Error("Truncated route section geometry.");
-      }
-    };
-    const byteOrder = bytes[offset++];
-    if (byteOrder !== 0 && byteOrder !== 1) {
-      throw new Error("Invalid byte order in route section geometry.");
-    }
-    const littleEndian = byteOrder === 1;
-    ensureBytes(4);
-    const type = view.getUint32(offset, littleEndian);
-    offset += 4;
-
-    const hasZ = Boolean(type & 0x80000000);
-    const hasM = Boolean(type & 0x40000000);
-    const hasSrid = Boolean(type & 0x20000000);
-    const baseType = type & 0x1fffffff;
-    const isoDimensions = Math.floor(baseType / 1000);
-    const geometryType = baseType % 1000;
-    const dimensions =
-      isoDimensions > 0
-        ? 2 + (isoDimensions === 1 || isoDimensions === 2 ? 1 : 2)
-        : 2 + Number(hasZ) + Number(hasM);
-
-    if (hasSrid) {
-      ensureBytes(4);
-      offset += 4;
-    }
-    if (geometryType !== 2) {
-      throw new Error("Only LineString route geometries are supported.");
-    }
-
-    ensureBytes(4);
-    const pointCount = view.getUint32(offset, littleEndian);
-    offset += 4;
-    const coordinates = [];
-
-    for (let pointIndex = 0; pointIndex < pointCount; pointIndex += 1) {
-      ensureBytes(dimensions * 8);
-      const longitude = view.getFloat64(offset, littleEndian);
-      const latitude = view.getFloat64(offset + 8, littleEndian);
-      if (!Number.isFinite(longitude) || !Number.isFinite(latitude)) {
-        throw new Error("Invalid coordinates in route section geometry.");
-      }
-      coordinates.push([longitude, latitude]);
-      offset += dimensions * 8;
-    }
-
-    return { type: "LineString", coordinates };
-  }
-}
-
 export default function MapPage() {
   const [routeData, setRouteData] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -139,8 +55,18 @@ export default function MapPage() {
     let cancelled = false;
 
     async function loadRoutes() {
+      const cached = await readCachedRoutes();
+      if (cancelled) return;
+
+      if (cached) {
+        setRouteData(cached.routes);
+        setLoading(false);
+        const cacheAge = Date.now() - cached.fetchedAt;
+        if (cacheAge >= 0 && cacheAge < ROUTE_CACHE_TTL) return;
+      }
+
       try {
-        setLoading(true);
+        if (!cached) setLoading(true);
         setError(null);
 
         const { data: routes, error: routesError } = await supabase
@@ -153,7 +79,9 @@ export default function MapPage() {
         const { data: versions, error: versionsError } = routes?.length
           ? await supabase
               .from("route_versions")
-              .select("id, route_id, version_number")
+              .select(
+                "route_id, version_number, created_at, distance_m, map_geometry_geojson",
+              )
               .in(
                 "route_id",
                 routes.map((route) => route.id),
@@ -166,70 +94,36 @@ export default function MapPage() {
         const versionsByRoute = new Map(
           (versions || []).map((version) => [version.route_id, version]),
         );
-        const sectionsByVersion = new Map();
-
-        for (const version of versions || []) {
-          let offset = 0;
-          const routeSections = [];
-          let page = [];
-
-          do {
-            const { data, error: sectionsError } = await supabase
-              .from("route_sections")
-              .select(
-                "id, route_version_id, section_order, name, distance_m, geom",
-              )
-              .eq("route_version_id", version.id)
-              .order("section_order", { ascending: true })
-              .range(offset, offset + 99);
-
-            if (sectionsError) throw sectionsError;
-            page = data || [];
-            routeSections.push(...page);
-            offset += 100;
-          } while (page.length === 100);
-
-          sectionsByVersion.set(version.id, routeSections);
-        }
 
         const loadedRoutes = (routes || []).map((route, index) => {
           const version = versionsByRoute.get(route.id);
-          const routeSections = version
-            ? sectionsByVersion.get(version.id) || []
-            : [];
-          const features = routeSections.flatMap((section) => {
-            const geometry = parseGeometry(section.geom);
-            if (!geometry) return [];
-
-            return [
-              {
-                type: "Feature",
-                properties: {
-                  routeName: route.name,
-                  version: version.version_number,
-                  order: section.section_order,
-                  name: section.name,
-                  distance_m: section.distance_m,
+          const features = version?.map_geometry_geojson
+            ? [
+                {
+                  type: "Feature",
+                  properties: {
+                    routeName: route.name,
+                    versionDate: version.created_at,
+                    distance_m: version.distance_m,
+                  },
+                  geometry: version.map_geometry_geojson,
                 },
-                geometry,
-              },
-            ];
-          });
+              ]
+            : [];
 
           return {
             ...route,
             color: ROUTE_COLORS[index % ROUTE_COLORS.length],
             version: version?.version_number ?? null,
-            sections: routeSections.length,
-            totalDistanceM: routeSections.reduce(
-              (total, section) => total + (Number(section.distance_m) || 0),
-              0,
-            ),
+            totalDistanceM: Number(version?.distance_m) || 0,
             geojson: { type: "FeatureCollection", features },
           };
         });
 
-        if (!cancelled) setRouteData(loadedRoutes);
+        if (!cancelled) {
+          setRouteData(loadedRoutes);
+          await writeCachedRoutes(loadedRoutes);
+        }
       } catch (loadError) {
         console.warn("Fout bij laden routes:", {
           message: loadError.message,
@@ -238,7 +132,11 @@ export default function MapPage() {
           code: loadError.code,
         });
         if (!cancelled) {
-          setError(loadError.message || "De routes konden niet geladen worden.");
+          setError(
+            cached
+              ? `Opgeslagen routes worden getoond; bijwerken is mislukt: ${loadError.message}`
+              : loadError.message || "De routes konden niet geladen worden.",
+          );
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -257,8 +155,6 @@ export default function MapPage() {
     if (features.length === 0) return null;
     return L.geoJSON({ type: "FeatureCollection", features }).getBounds();
   }, [routeData]);
-
-  const totalSections = routeData.reduce((total, route) => total + route.sections, 0);
 
   return (
     <div className="standard-page">
@@ -335,24 +231,27 @@ export default function MapPage() {
                     }}
                     onEachFeature={(feature, layer) => {
                       const properties = feature.properties || {};
-                      const distanceKm =
-                        properties.distance_m == null
-                          ? "Afstand onbekend"
-                          : `${(properties.distance_m / 1000).toFixed(1)} km`;
-                      const sectionName = properties.name
-                        ? `<div class="route-popup-name">${escapeHtml(properties.name)}</div>`
-                        : "";
-                      const version =
-                        properties.version == null
+                      const distanceKm = properties.distance_m == null
+                        ? "Afstand onbekend"
+                        : `${(properties.distance_m / 1000).toFixed(1)} km`;
+                      const latestVersion =
+                        properties.versionDate == null
                           ? ""
-                          : `<div class="route-popup-version">Versie ${escapeHtml(properties.version)}</div>`;
+                          : `<div class="route-popup-version">Laatste versie: ${escapeHtml(
+                              new Date(properties.versionDate).toLocaleDateString(
+                                "nl-NL",
+                                {
+                                  year: "numeric",
+                                  month: "short",
+                                  day: "numeric",
+                                },
+                              ),
+                            )}</div>`;
                       const content = `
                         <div class="route-popup-content">
                           <div class="route-popup-route">${escapeHtml(properties.routeName)}</div>
-                          <div class="route-popup-label">Segment ${escapeHtml(properties.order)}</div>
-                          ${sectionName}
                           <div class="route-popup-distance">${distanceKm}</div>
-                          ${version}
+                          ${latestVersion}
                         </div>
                       `;
 
@@ -395,7 +294,7 @@ export default function MapPage() {
           {!loading && !error && (
             <div className="map-overlay-note">
               <MapPin size={15} />
-              {routeData.length} routes · {totalSections} segmenten
+              {routeData.length} routes
             </div>
           )}
         </div>

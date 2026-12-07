@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { LoaderCircle, RefreshCw, Route as RouteIcon } from "lucide-react";
 
 import { supabase } from "../supabaseClient";
+import { invalidateRouteCache } from "../services/routeCache";
 
 function slugify(value) {
   return value
@@ -111,12 +112,11 @@ export default function RouteAdmin() {
         throw new Error(result?.error || data?.error || "De import is mislukt.");
       }
 
-      setMessage(
-        `${result.route} is toegevoegd en geïmporteerd (${result.sections} segmenten).`,
-      );
+      setMessage(`${result.route} is toegevoegd en geïmporteerd.`);
       setName("");
       setSlug("");
       setRelationId("");
+      await invalidateRouteCache();
       await loadRoutes();
     } catch (submitError) {
       setError(submitError.message || "De route kon niet worden toegevoegd.");
@@ -143,8 +143,9 @@ export default function RouteAdmin() {
       setMessage(
         result.status === "skipped"
           ? `${route.name} is al up-to-date.`
-          : `${route.name} is bijgewerkt (${result.sections} segmenten).`,
+          : `${route.name} is bijgewerkt.`,
       );
+      if (result.status !== "skipped") await invalidateRouteCache();
       await loadRoutes();
     } catch (syncError) {
       setError(syncError.message || "De route kon niet worden gesynchroniseerd.");

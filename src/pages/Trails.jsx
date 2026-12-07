@@ -31,7 +31,7 @@ export default function Trails() {
         const { data: versions, error: versionsError } = routeRows?.length
           ? await supabase
               .from("route_versions")
-              .select("id, route_id, version_number")
+              .select("route_id, version_number, distance_m")
               .in(
                 "route_id",
                 routeRows.map((route) => route.id),
@@ -44,48 +44,13 @@ export default function Trails() {
         const versionsByRoute = new Map(
           (versions || []).map((version) => [version.route_id, version]),
         );
-        const distanceByVersion = new Map();
-        const sectionCountByVersion = new Map();
-
-        for (const version of versions || []) {
-          let offset = 0;
-          let page = [];
-          let totalDistanceM = 0;
-          let sectionCount = 0;
-
-          do {
-            const { data, error: sectionsError } = await supabase
-              .from("route_sections")
-              .select("distance_m")
-              .eq("route_version_id", version.id)
-              .order("section_order", { ascending: true })
-              .range(offset, offset + 499);
-
-            if (sectionsError) throw sectionsError;
-            page = data || [];
-            totalDistanceM += page.reduce(
-              (total, section) => total + (Number(section.distance_m) || 0),
-              0,
-            );
-            sectionCount += page.length;
-            offset += 500;
-          } while (page.length === 500);
-
-          distanceByVersion.set(version.id, totalDistanceM);
-          sectionCountByVersion.set(version.id, sectionCount);
-        }
 
         const loadedRoutes = (routeRows || []).map((route) => {
           const version = versionsByRoute.get(route.id);
           return {
             ...route,
             version: version?.version_number ?? null,
-            totalDistanceM: version
-              ? distanceByVersion.get(version.id) || 0
-              : 0,
-            sections: version
-              ? sectionCountByVersion.get(version.id) || 0
-              : 0,
+            totalDistanceM: Number(version?.distance_m) || 0,
           };
         });
 
@@ -162,7 +127,6 @@ export default function Trails() {
                 <th scope="col">Bron-URL</th>
                 <th scope="col">Bronversie</th>
                 <th scope="col">Afstand</th>
-                <th scope="col">Segmenten</th>
                 <th scope="col">Huidige versie</th>
               </tr>
             </thead>
@@ -195,7 +159,6 @@ export default function Trails() {
                   </td>
                   <td>{route.source_version || "—"}</td>
                   <td>{formatDistance(route.totalDistanceM)}</td>
-                  <td>{route.sections}</td>
                   <td>{route.version ?? "Geen huidige versie"}</td>
                 </tr>
               ))}
