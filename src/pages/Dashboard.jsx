@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import {
   ArrowUpRight,
   ArrowRight,
@@ -13,39 +13,77 @@ import {
   Map as MapIcon,
 } from "lucide-react";
 import { Link } from "react-router-dom";
-
-const stats = [
-  {
-    label: "TRAILKILOMETERS",
-    value: "—",
-    note: "Wordt berekend na import",
-    icon: Route,
-    tone: "green",
-  },
-  {
-    label: "ROUTES ONTDEKT",
-    value: "0",
-    note: "Europese trails in je collectie",
-    icon: Compass,
-    tone: "blue",
-  },
-  {
-    label: "ACTIVITEITEN",
-    value: "0",
-    note: "Wandelactiviteiten geïmporteerd",
-    icon: Footprints,
-    tone: "amber",
-  },
-  {
-    label: "LANGSTE TRAIL",
-    value: "—",
-    note: "Nog te ontdekken",
-    icon: Trophy,
-    tone: "purple",
-  },
-];
+import { useAuth } from "../contexts/AuthContext";
+import { supabase } from "../supabaseClient";
 
 export default function Dashboard() {
+  const { user } = useAuth();
+  const [activityCount, setActivityCount] = useState(null);
+  const [recentActivities, setRecentActivities] = useState([]);
+  const [activityError, setActivityError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadActivities() {
+      const { data, count, error } = await supabase
+        .from("user_activities")
+        .select("id, name, activity_type, started_at, distance_m", {
+          count: "exact",
+        })
+        .eq("user_id", user.id)
+        .order("started_at", { ascending: false, nullsFirst: false })
+        .limit(5);
+
+      if (cancelled) return;
+      if (error) {
+        setActivityError(error.message || "Activiteiten konden niet worden geladen.");
+      } else {
+        setActivityCount(count || 0);
+        setRecentActivities(data || []);
+      }
+    }
+
+    loadActivities();
+    return () => {
+      cancelled = true;
+    };
+  }, [user.id]);
+
+  const stats = [
+    {
+      label: "TRAILKILOMETERS",
+      value: "—",
+      note: "Wordt berekend na routevergelijking",
+      icon: Route,
+      tone: "green",
+    },
+    {
+      label: "ROUTES ONTDEKT",
+      value: "0",
+      note: "Europese trails in je collectie",
+      icon: Compass,
+      tone: "blue",
+    },
+    {
+      label: "ACTIVITEITEN",
+      value: activityCount ?? "—",
+      note:
+        activityCount === null
+          ? "Activiteiten laden..."
+          : "Wandelactiviteiten geïmporteerd",
+      icon: Footprints,
+      tone: "amber",
+    },
+    {
+      label: "LANGSTE TRAIL",
+      value: "—",
+      note: "Nog te ontdekken",
+      icon: Trophy,
+      tone: "purple",
+    },
+  ];
+
   return (
     <div className="dashboard-page">
       <section className="welcome-row">
@@ -155,7 +193,7 @@ export default function Dashboard() {
               <span>02</span>
               <div>
                 <strong>Importeer je Strava-data</strong>
-                <small>ZIP-archief of losse GPX</small>
+                <small>ZIP-archief of GPX, FIT, TCX</small>
               </div>
               <Link to="/import">
                 <ArrowUpRight size={16} />
@@ -188,16 +226,53 @@ export default function Dashboard() {
               Alle activiteiten <ArrowUpRight size={15} />
             </Link>
           </div>
-          <div className="empty-row">
-            <div className="empty-icon">
-              <Footprints size={19} />
+          {activityError ? (
+            <div className="activity-load-error" role="alert">
+              {activityError}
             </div>
-            <div>
-              <strong>Nog geen activiteiten</strong>
-              <span>Je geïmporteerde wandelingen verschijnen hier.</span>
+          ) : recentActivities.length ? (
+            recentActivities.map((activity) => (
+              <div className="empty-row" key={activity.id}>
+                <div className="empty-icon">
+                  <Footprints size={19} />
+                </div>
+                <div>
+                  <strong>{activity.name}</strong>
+                  <span>
+                    {activity.started_at
+                      ? new Date(activity.started_at).toLocaleDateString("nl-NL")
+                      : activity.activity_type}
+                    {Number.isFinite(activity.distance_m)
+                      ? ` · ${(activity.distance_m / 1000).toFixed(1)} km`
+                      : ""}
+                  </span>
+                </div>
+                <Clock3 size={16} className="muted-icon" />
+              </div>
+            ))
+          ) : activityCount === null ? (
+            <div className="empty-row">
+              <div className="empty-icon">
+                <Footprints size={19} />
+              </div>
+              <div>
+                <strong>Activiteiten laden...</strong>
+              </div>
             </div>
-            <Clock3 size={16} className="muted-icon" />
-          </div>
+          ) : (
+            <div className="empty-row">
+              <div className="empty-icon">
+                <Footprints size={19} />
+              </div>
+              <div>
+                <strong>Nog geen activiteiten</strong>
+                <span>Je geïmporteerde wandelingen verschijnen hier.</span>
+              </div>
+              <Link to="/import" className="text-link">
+                Importeer →
+              </Link>
+            </div>
+          )}
         </article>
         <article className="quote-panel">
           <div className="quote-mark">“</div>
