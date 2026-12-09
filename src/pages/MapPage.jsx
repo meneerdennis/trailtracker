@@ -4,30 +4,15 @@ import { MapPin } from "lucide-react";
 import * as L from "leaflet";
 import { Link } from "react-router-dom";
 
-import { useAuth } from "../contexts/AuthContext";
+import { useTrailData } from "../contexts/TrailDataContext";
 import {
   formatMatchTolerance,
   usePreferences,
 } from "../contexts/PreferencesContext";
-import { supabase } from "../supabaseClient";
-import { loadUserActivityFeatures } from "../services/activityTracks";
-import { readCachedRoutes, writeCachedRoutes } from "../services/routeCache";
-import { calculateTrailProgress } from "../services/trailProgress";
+import { getCachedTrailProgress } from "../services/trailProgressCache";
 
 import "leaflet/dist/leaflet.css";
 
-const ROUTE_COLORS = [
-  "#dc4545",
-  "#4f9bd9",
-  "#e3a23b",
-  "#9a72d1",
-  "#36a184",
-  "#e078b3",
-  "#8b9b45",
-  "#d47743",
-];
-
-const ROUTE_CACHE_TTL = 60 * 60 * 1000;
 const MAP_TILE_URL = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
 const MAP_TILE_ATTRIBUTION =
   '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
@@ -137,148 +122,17 @@ function RouteGroup({
 }
 
 export default function MapPage() {
-  const { user } = useAuth();
   const { matchToleranceM } = usePreferences();
-  const [routeData, setRouteData] = useState([]);
-  const [activityFeatures, setActivityFeatures] = useState([]);
-  const [activityLoading, setActivityLoading] = useState(true);
-  const [activityError, setActivityError] = useState(null);
+  const {
+    routeData,
+    activityFeatures,
+    routeLoading: loading,
+    activityLoading,
+    routeError: error,
+    activityError,
+  } = useTrailData();
   const [activitiesVisible, setActivitiesVisible] = useState(true);
   const [selectedRouteIds, setSelectedRouteIds] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    async function loadActivities() {
-      try {
-        const features = await loadUserActivityFeatures(supabase, user.id);
-
-        if (!cancelled) {
-          setActivityFeatures(features);
-        }
-      } catch (loadError) {
-        console.warn("Fout bij laden activiteiten:", {
-          message: loadError.message,
-          details: loadError.details,
-          hint: loadError.hint,
-          code: loadError.code,
-        });
-        if (!cancelled) {
-          setActivityError(
-            loadError.message || "Je activiteiten konden niet geladen worden.",
-          );
-        }
-      } finally {
-        if (!cancelled) setActivityLoading(false);
-      }
-    }
-
-    loadActivities();
-    return () => {
-      cancelled = true;
-    };
-  }, [user.id]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    async function loadRoutes() {
-      const cached = await readCachedRoutes();
-      if (cancelled) return;
-
-      if (cached) {
-        setRouteData(cached.routes);
-        setLoading(false);
-        const cacheAge = Date.now() - cached.fetchedAt;
-        if (cacheAge >= 0 && cacheAge < ROUTE_CACHE_TTL) return;
-      }
-
-      try {
-        if (!cached) setLoading(true);
-        setError(null);
-
-        const { data: routes, error: routesError } = await supabase
-          .from("routes")
-          .select("id, name, slug, countries")
-          .order("name", { ascending: true });
-
-        if (routesError) throw routesError;
-
-        const { data: versions, error: versionsError } = routes?.length
-          ? await supabase
-              .from("route_versions")
-              .select(
-                "route_id, version_number, created_at, distance_m, map_geometry_geojson",
-              )
-              .in(
-                "route_id",
-                routes.map((route) => route.id),
-              )
-              .eq("is_current", true)
-          : { data: [], error: null };
-
-        if (versionsError) throw versionsError;
-
-        const versionsByRoute = new Map(
-          (versions || []).map((version) => [version.route_id, version]),
-        );
-
-        const loadedRoutes = (routes || []).map((route, index) => {
-          const version = versionsByRoute.get(route.id);
-          const features = version?.map_geometry_geojson
-            ? [
-                {
-                  type: "Feature",
-                  properties: {
-                    routeName: route.name,
-                    versionDate: version.created_at,
-                    distance_m: version.distance_m,
-                  },
-                  geometry: version.map_geometry_geojson,
-                },
-              ]
-            : [];
-
-          return {
-            ...route,
-            color: ROUTE_COLORS[index % ROUTE_COLORS.length],
-            version: version?.version_number ?? null,
-            totalDistanceM: Number(version?.distance_m) || 0,
-            geojson: { type: "FeatureCollection", features },
-          };
-        });
-
-        if (!cancelled) {
-          setRouteData(loadedRoutes);
-          await writeCachedRoutes(loadedRoutes);
-        }
-      } catch (loadError) {
-        console.warn("Fout bij laden routes:", {
-          message: loadError.message,
-          details: loadError.details,
-          hint: loadError.hint,
-          code: loadError.code,
-        });
-        if (!cancelled) {
-          setError(
-            cached
-              ? `Opgeslagen routes worden getoond; bijwerken is mislukt: ${loadError.message}`
-              : loadError.message || "De routes konden niet geladen worden.",
-          );
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-
-    loadRoutes();
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   const selectedRoutes = useMemo(
     () =>
@@ -292,7 +146,7 @@ export default function MapPage() {
     [activityFeatures],
   );
   const trailProgress = useMemo(
-    () => calculateTrailProgress(routeData, activityFeatures, matchToleranceM),
+    () => getCachedTrailProgress(routeData, activityFeatures, matchToleranceM),
     [routeData, activityFeatures, matchToleranceM],
   );
   const eRoutes = routeData.filter((route) =>

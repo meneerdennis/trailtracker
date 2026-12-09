@@ -6,6 +6,7 @@
   "scripts": {
     "start": "parcel index.html",
     "build": "parcel build index.html --dist-dir dist --public-url ./",
+    "test": "node --experimental-default-type=module --test src/services/activityTracks.test.js src/services/activitySummary.test.js src/services/trailProgressCache.test.js",
     "clean": "rm -rf .parcel-cache dist"
   },
   "dependencies": {

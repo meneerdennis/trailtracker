@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 
 import { useAuth } from "../contexts/AuthContext";
+import { useTrailDataActions } from "../contexts/TrailDataContext";
 import { supabase } from "../supabaseClient";
 import { parseActivityFile } from "../services/activityImport";
 
@@ -21,6 +22,7 @@ function isStatementTimeout(error) {
 
 export default function ImportPage() {
   const { user } = useAuth();
+  const { invalidateActivities } = useTrailDataActions();
   const inputRef = useRef(null);
   const [file, setFile] = useState(null);
   const [kind, setKind] = useState("zip");
@@ -162,6 +164,7 @@ export default function ImportPage() {
           (importError.message || "De activiteiten konden niet worden geïmporteerd."),
       });
     } finally {
+      if (savedCount > 0) invalidateActivities();
       setImporting(false);
     }
   }

@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 
 import { supabase } from "../supabaseClient";
-import { invalidateRouteCache } from "../services/routeCache";
+import { useTrailDataActions } from "../contexts/TrailDataContext";
 
 function slugify(value) {
   return value
@@ -41,6 +41,7 @@ async function invokeRouteAction(body) {
 }
 
 export default function RouteAdmin() {
+  const { invalidateRoutes } = useTrailDataActions();
   const [authorized, setAuthorized] = useState(null);
   const [checkingAccess, setCheckingAccess] = useState(true);
   const [routes, setRoutes] = useState([]);
@@ -126,7 +127,7 @@ export default function RouteAdmin() {
       setName("");
       setSlug("");
       setRelationId("");
-      await invalidateRouteCache();
+      await invalidateRoutes();
       await loadRoutes();
     } catch (submitError) {
       setError(submitError.message || "De route kon niet worden toegevoegd.");
@@ -155,7 +156,7 @@ export default function RouteAdmin() {
           ? `${route.name} is al up-to-date.`
           : `${route.name} is bijgewerkt.`,
       );
-      if (result.status !== "skipped") await invalidateRouteCache();
+      if (result.status !== "skipped") await invalidateRoutes();
       await loadRoutes();
     } catch (syncError) {
       setError(syncError.message || "De route kon niet worden gesynchroniseerd.");
@@ -195,7 +196,7 @@ export default function RouteAdmin() {
 
       setMessage(`De route is hernoemd naar ${updatedName}.`);
       setEditingSlug(null);
-      await invalidateRouteCache();
+      await invalidateRoutes();
       await loadRoutes();
     } catch (renameError) {
       setError(renameError.message || "De routenaam kon niet worden gewijzigd.");

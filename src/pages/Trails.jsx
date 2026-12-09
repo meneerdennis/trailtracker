@@ -1,126 +1,29 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo } from "react";
 
-import { useAuth } from "../contexts/AuthContext";
+import { useTrailData } from "../contexts/TrailDataContext";
 import {
   formatMatchTolerance,
   usePreferences,
 } from "../contexts/PreferencesContext";
-import { supabase } from "../supabaseClient";
-import { loadUserActivityFeatures } from "../services/activityTracks";
-import { calculateTrailProgress } from "../services/trailProgress";
+import { getCachedTrailProgress } from "../services/trailProgressCache";
 
 function formatDistance(distanceM) {
   return distanceM > 0 ? `${(distanceM / 1000).toFixed(2)} km` : "—";
 }
 
 export default function Trails() {
-  const { user } = useAuth();
   const { matchToleranceM } = usePreferences();
-  const [routes, setRoutes] = useState([]);
-  const [activityFeatures, setActivityFeatures] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [activityLoading, setActivityLoading] = useState(true);
-  const [activityError, setActivityError] = useState(null);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    async function loadRoutes() {
-      try {
-        setLoading(true);
-        setError(null);
-
-        const { data: routeRows, error: routesError } = await supabase
-          .from("routes")
-          .select("id, name, description, source_url")
-          .order("name", { ascending: true });
-
-        if (routesError) throw routesError;
-
-        const { data: versions, error: versionsError } = routeRows?.length
-          ? await supabase
-              .from("route_versions")
-              .select("route_id, distance_m, map_geometry_geojson")
-              .in(
-                "route_id",
-                routeRows.map((route) => route.id),
-              )
-              .eq("is_current", true)
-          : { data: [], error: null };
-
-        if (versionsError) throw versionsError;
-
-        const versionsByRoute = new Map(
-          (versions || []).map((version) => [version.route_id, version]),
-        );
-
-        const loadedRoutes = (routeRows || []).map((route) => {
-          const version = versionsByRoute.get(route.id);
-          return {
-            ...route,
-            totalDistanceM: Number(version?.distance_m) || 0,
-            geojson: {
-              type: "FeatureCollection",
-              features: version?.map_geometry_geojson
-                ? [
-                    {
-                      type: "Feature",
-                      properties: {
-                        routeName: route.name,
-                        distance_m: version.distance_m,
-                      },
-                      geometry: version.map_geometry_geojson,
-                    },
-                  ]
-                : [],
-            },
-          };
-        });
-
-        if (!cancelled) setRoutes(loadedRoutes);
-      } catch (loadError) {
-        console.error("Fout bij laden routes:", {
-          message: loadError.message,
-          details: loadError.details,
-          hint: loadError.hint,
-          code: loadError.code,
-        });
-        if (!cancelled) {
-          setError(loadError.message || "De routes konden niet geladen worden.");
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-
-    async function loadActivities() {
-      try {
-        const features = await loadUserActivityFeatures(supabase, user.id);
-        if (!cancelled) setActivityFeatures(features);
-      } catch (loadError) {
-        console.warn("Fout bij laden activiteiten:", {
-          message: loadError.message,
-          details: loadError.details,
-          hint: loadError.hint,
-          code: loadError.code,
-        });
-        if (!cancelled) setActivityError(loadError.message);
-      } finally {
-        if (!cancelled) setActivityLoading(false);
-      }
-    }
-
-    loadRoutes();
-    loadActivities();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [user.id]);
+  const {
+    routeData: routes,
+    activityFeatures,
+    routeLoading: loading,
+    activityLoading,
+    routeError: error,
+    activityError,
+  } = useTrailData();
 
   const trailProgress = useMemo(
-    () => calculateTrailProgress(routes, activityFeatures, matchToleranceM),
+    () => getCachedTrailProgress(routes, activityFeatures, matchToleranceM),
     [routes, activityFeatures, matchToleranceM],
   );
   const progressByRoute = useMemo(

@@ -12,6 +12,7 @@ import Login from "./pages/Login";
 import RouteAdmin from "./pages/RouteAdmin";
 
 import { useAuth } from "./contexts/AuthContext";
+import { TrailDataProvider } from "./contexts/TrailDataContext";
 
 function ProtectedApp() {
   const { user, loading } = useAuth();
@@ -25,18 +26,20 @@ function ProtectedApp() {
   }
 
   return (
-    <Layout>
-      <Routes>
-        <Route path="/" element={<Dashboard />} />
-        <Route path="/map" element={<MapPage />} />
-        <Route path="/trails" element={<Trails />} />
-        <Route path="/activities" element={<Activities />} />
-        <Route path="/import" element={<ImportPage />} />
-        <Route path="/settings" element={<Settings />} />
-        <Route path="/admin/routes" element={<RouteAdmin />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </Layout>
+    <TrailDataProvider key={user.id} userId={user.id}>
+      <Layout>
+        <Routes>
+          <Route path="/" element={<Dashboard />} />
+          <Route path="/map" element={<MapPage />} />
+          <Route path="/trails" element={<Trails />} />
+          <Route path="/activities" element={<Activities />} />
+          <Route path="/import" element={<ImportPage />} />
+          <Route path="/settings" element={<Settings />} />
+          <Route path="/admin/routes" element={<RouteAdmin />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Layout>
+    </TrailDataProvider>
   );
 }
 

@@ -1,4 +1,4 @@
-const ACTIVITY_PAGE_SIZE = 50;
+const ACTIVITY_PAGE_SIZE = 100;
 
 function isStatementTimeout(error) {
   const message = error?.message?.toLowerCase() || "";

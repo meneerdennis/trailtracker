@@ -1,4 +1,5 @@
-const CACHE_NAME = "trailtracker-routes-v2";
+const CACHE_NAME = "trailtracker-routes-v3";
+const LEGACY_CACHE_NAME = "trailtracker-routes-v2";
 const CACHE_URL = `${window.location.origin}/__trailtracker__/routes.json`;
 
 export async function readCachedRoutes() {
@@ -34,6 +35,7 @@ export async function writeCachedRoutes(routes) {
         headers: { "Content-Type": "application/json" },
       }),
     );
+    await window.caches.delete(LEGACY_CACHE_NAME);
   } catch (cacheError) {
     console.warn("Could not cache routes:", cacheError);
   }
@@ -43,7 +45,10 @@ export async function invalidateRouteCache() {
   if (!("caches" in window)) return;
 
   try {
-    await window.caches.delete(CACHE_NAME);
+    await Promise.all([
+      window.caches.delete(CACHE_NAME),
+      window.caches.delete(LEGACY_CACHE_NAME),
+    ]);
   } catch (cacheError) {
     console.warn("Could not invalidate cached routes:", cacheError);
   }

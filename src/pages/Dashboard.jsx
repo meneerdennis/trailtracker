@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo } from "react";
 import {
   ArrowUpRight,
   ArrowRight,
@@ -13,121 +13,48 @@ import {
   Map as MapIcon,
 } from "lucide-react";
 import { Link } from "react-router-dom";
-import { useAuth } from "../contexts/AuthContext";
+import { useTrailData } from "../contexts/TrailDataContext";
 import {
   formatMatchTolerance,
   usePreferences,
 } from "../contexts/PreferencesContext";
-import { supabase } from "../supabaseClient";
-import { loadUserActivityFeatures } from "../services/activityTracks";
-import { calculateTrailProgress } from "../services/trailProgress";
+import { getCachedTrailProgress } from "../services/trailProgressCache";
 
 export default function Dashboard() {
-  const { user } = useAuth();
   const { matchToleranceM } = usePreferences();
-  const [activityCount, setActivityCount] = useState(null);
-  const [recentActivities, setRecentActivities] = useState([]);
-  const [activityError, setActivityError] = useState("");
-  const [trailProgress, setTrailProgress] = useState(null);
-  const [trailProgressError, setTrailProgressError] = useState("");
+  const {
+    routeData,
+    activityFeatures,
+    routeLoading,
+    activityLoading,
+    routeError,
+    activityError: trackError,
+    activitySummary,
+    activitySummaryError,
+  } = useTrailData({ loadActivitySummary: true });
+  const activityCount = activitySummary?.count ?? null;
+  const recentActivities = activitySummary?.recentActivities ?? [];
+  const activityError = activitySummaryError || "";
 
-  useEffect(() => {
-    let cancelled = false;
-
-    async function loadActivities() {
-      const { data, count, error } = await supabase
-        .from("user_activities")
-        .select("id, name, activity_type, started_at, distance_m", {
-          count: "exact",
-        })
-        .eq("user_id", user.id)
-        .order("started_at", { ascending: false, nullsFirst: false })
-        .limit(5);
-
-      if (cancelled) return;
-      if (error) {
-        setActivityError(error.message || "Activiteiten konden niet worden geladen.");
-      } else {
-        setActivityCount(count || 0);
-        setRecentActivities(data || []);
-      }
-    }
-
-    loadActivities();
-    return () => {
-      cancelled = true;
-    };
-  }, [user.id]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    async function loadTrailProgress() {
-      try {
-        const { data: routeRows, error: routesError } = await supabase
-          .from("routes")
-          .select("id, name")
-          .order("name", { ascending: true });
-
-        if (routesError) throw routesError;
-
-        const { data: versions, error: versionsError } = routeRows?.length
-          ? await supabase
-              .from("route_versions")
-              .select("route_id, map_geometry_geojson")
-              .in(
-                "route_id",
-                routeRows.map((route) => route.id),
-              )
-              .eq("is_current", true)
-          : { data: [], error: null };
-
-        if (versionsError) throw versionsError;
-
-        const versionsByRoute = new Map(
-          (versions || []).map((version) => [version.route_id, version]),
-        );
-        const routes = (routeRows || []).map((route) => {
-          const geometry = versionsByRoute.get(route.id)?.map_geometry_geojson;
-          return {
-            ...route,
-            geojson: {
-              type: "FeatureCollection",
-              features: geometry ? [{ geometry }] : [],
-            },
-          };
-        });
-        const activityFeatures = await loadUserActivityFeatures(
-          supabase,
-          user.id,
-        );
-        const progress = calculateTrailProgress(
-          routes,
-          activityFeatures,
-          matchToleranceM,
-        );
-
-        if (!cancelled) setTrailProgress(progress);
-      } catch (loadError) {
-        console.warn("Fout bij berekenen trailvoortgang:", {
-          message: loadError.message,
-          details: loadError.details,
-          hint: loadError.hint,
-          code: loadError.code,
-        });
-        if (!cancelled) {
-          setTrailProgressError(
-            loadError.message || "Trailvoortgang kon niet worden berekend.",
-          );
-        }
-      }
-    }
-
-    loadTrailProgress();
-    return () => {
-      cancelled = true;
-    };
-  }, [user.id, matchToleranceM]);
+  const trailProgressError = routeError || trackError;
+  const trailProgress = useMemo(
+    () =>
+      routeLoading || activityLoading || trailProgressError
+        ? null
+        : getCachedTrailProgress(
+            routeData,
+            activityFeatures,
+            matchToleranceM,
+          ),
+    [
+      routeData,
+      activityFeatures,
+      routeLoading,
+      activityLoading,
+      trailProgressError,
+      matchToleranceM,
+    ],
+  );
 
   const longestTrail = useMemo(
     () =>
