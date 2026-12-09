@@ -3,6 +3,7 @@ import { GeoJSON, MapContainer, TileLayer, useMap } from "react-leaflet";
 import { MapPin } from "lucide-react";
 import * as L from "leaflet";
 
+import { useAuth } from "../contexts/AuthContext";
 import { supabase } from "../supabaseClient";
 import { readCachedRoutes, writeCachedRoutes } from "../services/routeCache";
 
@@ -20,6 +21,27 @@ const ROUTE_COLORS = [
 ];
 
 const ROUTE_CACHE_TTL = 60 * 60 * 1000;
+const ACTIVITY_PAGE_SIZE = 50;
+const ACTIVITY_OUTLINE_STYLE = {
+  color: "#101713",
+  weight: 9,
+  opacity: 1,
+  lineCap: "round",
+  lineJoin: "round",
+};
+const ACTIVITY_LINE_STYLE = {
+  color: "#36f5d5",
+  weight: 5,
+  opacity: 1,
+  dashArray: "10 5",
+  lineCap: "round",
+  lineJoin: "round",
+};
+
+function isStatementTimeout(error) {
+  const message = error?.message?.toLowerCase() || "";
+  return error?.code === "57014" || message.includes("statement timeout");
+}
 
 function FitBounds({ bounds }) {
   const map = useMap();
@@ -106,10 +128,108 @@ function RouteGroup({
 }
 
 export default function MapPage() {
+  const { user } = useAuth();
   const [routeData, setRouteData] = useState([]);
+  const [activityFeatures, setActivityFeatures] = useState([]);
+  const [activityLoading, setActivityLoading] = useState(true);
+  const [activityError, setActivityError] = useState(null);
+  const [activitiesVisible, setActivitiesVisible] = useState(true);
   const [selectedRouteIds, setSelectedRouteIds] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadActivities() {
+      try {
+        const activities = [];
+        let offset = 0;
+        let pageSize = ACTIVITY_PAGE_SIZE;
+        let hasMore = true;
+
+        while (hasMore) {
+          const { data, error: activitiesError } = await supabase
+            .from("user_activities")
+            .select(
+              "id, name, activity_type, started_at, distance_m, track_geojson_simplified",
+            )
+            .eq("user_id", user.id)
+            .not("track_geojson", "is", null)
+            .not("track_geojson_simplified", "is", null)
+            .order("started_at", { ascending: false, nullsFirst: false })
+            .order("id", { ascending: true })
+            .range(offset, offset + pageSize - 1);
+
+          if (activitiesError) {
+            if (isStatementTimeout(activitiesError) && pageSize > 1) {
+              pageSize = Math.max(1, Math.floor(pageSize / 2));
+              continue;
+            }
+            throw activitiesError;
+          }
+
+          const page = data || [];
+          activities.push(...page);
+          hasMore = page.length === pageSize;
+          offset += page.length;
+        }
+
+        const features = activities.flatMap((activity) => {
+          const geometry = activity.track_geojson_simplified;
+          if (
+            geometry?.type !== "LineString" ||
+            !Array.isArray(geometry.coordinates) ||
+            geometry.coordinates.length < 2 ||
+            !geometry.coordinates.every(
+              (coordinate) =>
+                Array.isArray(coordinate) &&
+                coordinate.length >= 2 &&
+                Number.isFinite(coordinate[0]) &&
+                Number.isFinite(coordinate[1]),
+            )
+          ) {
+            return [];
+          }
+
+          return [{
+            type: "Feature",
+            properties: {
+              activityId: activity.id,
+              activityName: activity.name,
+              activityType: activity.activity_type,
+              startedAt: activity.started_at,
+              distanceM: activity.distance_m,
+            },
+            geometry,
+          }];
+        });
+
+        if (!cancelled) {
+          setActivityFeatures(features);
+        }
+      } catch (loadError) {
+        console.warn("Fout bij laden activiteiten:", {
+          message: loadError.message,
+          details: loadError.details,
+          hint: loadError.hint,
+          code: loadError.code,
+        });
+        if (!cancelled) {
+          setActivityError(
+            loadError.message || "Je activiteiten konden niet geladen worden.",
+          );
+        }
+      } finally {
+        if (!cancelled) setActivityLoading(false);
+      }
+    }
+
+    loadActivities();
+    return () => {
+      cancelled = true;
+    };
+  }, [user.id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -217,6 +337,10 @@ export default function MapPage() {
         : routeData.filter((route) => selectedRouteIds.includes(route.id)),
     [routeData, selectedRouteIds],
   );
+  const activityGeoJson = useMemo(
+    () => ({ type: "FeatureCollection", features: activityFeatures }),
+    [activityFeatures],
+  );
   const eRoutes = routeData.filter((route) =>
     /^e\d+(?:-|$)/i.test(route.slug || ""),
   );
@@ -232,10 +356,13 @@ export default function MapPage() {
   );
 
   const bounds = useMemo(() => {
-    const features = selectedRoutes.flatMap((route) => route.geojson.features);
+    const features = [
+      ...selectedRoutes.flatMap((route) => route.geojson.features),
+      ...(activitiesVisible ? activityFeatures : []),
+    ];
     if (features.length === 0) return null;
     return L.geoJSON({ type: "FeatureCollection", features }).getBounds();
-  }, [selectedRoutes]);
+  }, [selectedRoutes, activityFeatures, activitiesVisible]);
 
   function setRouteSelected(routeId, isSelected) {
     setSelectedRouteIds((currentIds) => {
@@ -281,10 +408,10 @@ export default function MapPage() {
           </p>
         </div>
 
-        {routeData.length > 0 && (
+        {(routeData.length > 0 || activityFeatures.length > 0) && (
           <details className="map-route-selector">
             <summary>
-              Routes op kaart
+              Kaartlagen
               <span>
                 {selectedRoutes.length} / {routeData.length} geselecteerd
               </span>
@@ -323,6 +450,21 @@ export default function MapPage() {
                   />
                 )}
               </div>
+              {activityFeatures.length > 0 && (
+                <section className="map-activity-layer">
+                  <label className="map-route-option">
+                    <input
+                      type="checkbox"
+                      checked={activitiesVisible}
+                      onChange={(event) =>
+                        setActivitiesVisible(event.target.checked)
+                      }
+                    />
+                    <i className="map-activity-layer-swatch" />
+                    <span>Mijn activiteiten ({activityFeatures.length})</span>
+                  </label>
+                </section>
+              )}
               {otherRoutes.length > 0 && (
                 <section className="map-other-routes">
                   <h3>Andere routes</h3>
@@ -351,22 +493,30 @@ export default function MapPage() {
 
       {error && <div className="route-page-message route-page-error">{error}</div>}
 
-      {!loading && !error && routeData.length === 0 && (
-        <div className="map-empty-wrap">
-          <div className="map-empty-content">
-            <div className="map-empty-icon">
-              <MapPin size={24} />
+      {!loading &&
+        !activityLoading &&
+        !error &&
+        !activityError &&
+        routeData.length === 0 &&
+        activityFeatures.length === 0 && (
+          <div className="map-empty-wrap">
+            <div className="map-empty-content">
+              <div className="map-empty-icon">
+                <MapPin size={24} />
+              </div>
+              <h2>Geen routes beschikbaar</h2>
+              <p>
+                Er zijn nog geen langeafstandsroutes geïmporteerd. Importeer een
+                route om deze op de kaart te zien.
+              </p>
             </div>
-            <h2>Geen routes beschikbaar</h2>
-            <p>
-              Er zijn nog geen langeafstandsroutes geïmporteerd. Importeer een
-              route om deze op de kaart te zien.
-            </p>
           </div>
-        </div>
-      )}
+        )}
 
-      {(loading || routeData.length > 0) && (
+      {(loading ||
+        activityLoading ||
+        routeData.length > 0 ||
+        activityFeatures.length > 0) && (
         <div className="full-map-wrap">
           <MapContainer
             center={[48.2, 8.5]}
@@ -445,28 +595,106 @@ export default function MapPage() {
                 ),
             )}
 
+            {activitiesVisible && activityFeatures.length > 0 && (
+              <>
+                <GeoJSON
+                  data={activityGeoJson}
+                  style={ACTIVITY_OUTLINE_STYLE}
+                  interactive={false}
+                />
+                <GeoJSON
+                  data={activityGeoJson}
+                  style={ACTIVITY_LINE_STYLE}
+                  onEachFeature={(feature, layer) => {
+                    const properties = feature.properties || {};
+                    const distance = Number.isFinite(properties.distanceM)
+                      ? `${(properties.distanceM / 1000).toFixed(1)} km`
+                      : "Afstand onbekend";
+                    const date = properties.startedAt
+                      ? new Date(properties.startedAt).toLocaleDateString(
+                          "nl-NL",
+                          {
+                            year: "numeric",
+                            month: "short",
+                            day: "numeric",
+                          },
+                        )
+                      : "Datum onbekend";
+
+                    layer.bindPopup(
+                      `
+                        <div class="route-popup-content">
+                          <div class="activity-popup-label">JOUW ACTIVITEIT</div>
+                          <div class="route-popup-route">${escapeHtml(properties.activityName)}</div>
+                          <div class="route-popup-distance">${distance}</div>
+                          <div class="route-popup-version">${escapeHtml(properties.activityType)} · ${escapeHtml(date)}</div>
+                        </div>
+                      `,
+                      {
+                        closeButton: true,
+                        closeOnEscapeKey: true,
+                        closeOnClick: false,
+                        direction: "auto",
+                      },
+                    );
+                  }}
+                />
+              </>
+            )}
+
             <FitBounds bounds={bounds} />
           </MapContainer>
 
-          {!loading && selectedRoutes.length === 0 && (
+          {activityFeatures.length > 0 && (
+            <div className="map-key" role="group" aria-label="Legenda van de kaart">
+              <strong>Kaartlegenda</strong>
+              <div className="map-key-items">
+                {routeData.length > 0 && (
+                  <span className="map-key-item">
+                    <i className="map-key-route-swatch" />
+                    Langeafstandsroutes
+                  </span>
+                )}
+                <span className="map-key-item">
+                  <i className="map-key-activity-swatch" />
+                  Jouw activiteiten
+                </span>
+              </div>
+            </div>
+          )}
+
+          {!loading &&
+            selectedRoutes.length === 0 &&
+            !(activitiesVisible && activityFeatures.length > 0) && (
             <div className="map-empty-note" role="status">
               Selecteer routes om ze op de kaart te zien.
             </div>
-          )}
+            )}
 
-          {loading && (
+          {(loading || activityLoading) && (
             <div className="map-overlay-note">
               <MapPin size={15} />
-              Routes worden geladen...
+              Kaartgegevens worden geladen...
             </div>
           )}
 
-          {!loading && !error && (
+          {!loading && !activityLoading && !error && !activityError && (
             <div className="map-overlay-note">
               <MapPin size={15} />
               {selectedRoutes.length} van {routeData.length} routes
+              {activityFeatures.length > 0 && (
+                <span className="map-activity-legend">
+                  <i />
+                  {activitiesVisible ? activityFeatures.length : 0} activiteiten
+                </span>
+              )}
             </div>
           )}
+        </div>
+      )}
+      {activityError && (
+        <div className="route-page-message route-page-error" role="alert">
+          Je activiteiten konden niet op de kaart geladen worden: {activityError}
         </div>
       )}
     </div>

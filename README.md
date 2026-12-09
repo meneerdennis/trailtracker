@@ -39,7 +39,7 @@ The build uses a relative public URL (`./`), and the app uses hash-based routes 
 
 TrailTracker uses React as the frontend, Parcel as the bundler, and Supabase with PostGIS as the backend and database. GR5 and European long-distance paths E1-E12 are synchronized from Waymarked Trails and available on the interactive map.
 
-Activity imports accept a Strava ZIP archive or an individual GPX, FIT, or TCX file. Files are parsed in the browser; walking and hiking summaries and available track geometry are saved to the signed-in user's private `user_activities` table. Apply the activity migration with `supabase db push` before importing.
+Activity imports accept a Strava ZIP archive or an individual GPX, FIT, or TCX file. Files are parsed in the browser; walking and hiking summaries and available track geometry are saved to the signed-in user's private `user_activities` table. The original GPS geometry is retained, while a simplified copy is used for faster map rendering. Apply the migrations with `supabase db push` before importing.
 
 ## Route synchronization
 

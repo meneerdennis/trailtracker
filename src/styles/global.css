@@ -854,6 +854,18 @@ a {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.map-activity-layer {
+  border-top: 1px solid #2b382e;
+  padding: 5px 0;
+}
+.map-route-option .map-activity-layer-swatch {
+  width: 22px;
+  height: 0;
+  border-top: 3px dashed #36f5d5;
+  border-radius: 0;
+  background: none;
+  flex: 0 0 22px;
+}
 .map-other-routes {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
@@ -1329,6 +1341,73 @@ a {
   align-items: center;
   gap: 8px;
 }
+.map-key {
+  position: absolute;
+  z-index: 500;
+  top: 14px;
+  right: 14px;
+  padding: 11px 13px;
+  border: 1px solid #607367;
+  border-radius: 8px;
+  background: #101713ed;
+  box-shadow: 0 6px 18px #0009;
+  color: #eef5ef;
+}
+.map-key > strong {
+  display: block;
+  color: #b8c8bb;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.map-key-items {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 8px;
+}
+.map-key-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #eef5ef;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.map-key-route-swatch {
+  width: 28px;
+  height: 4px;
+  border-radius: 99px;
+  background: linear-gradient(
+    90deg,
+    #dc4545,
+    #4f9bd9,
+    #e3a23b,
+    #9a72d1,
+    #36a184
+  );
+  flex: 0 0 28px;
+}
+.map-key-activity-swatch {
+  width: 28px;
+  border-top: 4px dashed #36f5d5;
+  filter: drop-shadow(0 1px 0 #101713);
+  flex: 0 0 28px;
+}
+.map-activity-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 4px;
+  padding-left: 10px;
+  border-left: 1px solid #405745;
+}
+.map-activity-legend i {
+  width: 18px;
+  border-top: 2px dashed #36f5d5;
+}
 .empty-state {
   min-height: 340px;
   border: 1px dashed #3a4b3e;
@@ -1799,6 +1878,13 @@ a {
   font-size: 9px;
   color: #8d9b91;
   margin: 0;
+}
+.activity-popup-label {
+  color: #36f5d5;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  margin-bottom: 4px;
 }
 .leaflet-popup-content-wrapper {
   background: #17231cdd;
