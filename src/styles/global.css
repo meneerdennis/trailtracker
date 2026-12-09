@@ -2475,6 +2475,7 @@ a {
 :root[data-theme="light"] .avatar,
 :root[data-theme="light"] .top-avatar {
   color: #315f3a;
+  background: #e7f0e7;
 }
 
 :root[data-theme="light"] .nav-link {
