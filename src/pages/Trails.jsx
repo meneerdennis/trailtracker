@@ -1,14 +1,21 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 
+import { useAuth } from "../contexts/AuthContext";
 import { supabase } from "../supabaseClient";
+import { loadUserActivityFeatures } from "../services/activityTracks";
+import { calculateTrailProgress } from "../services/trailProgress";
 
 function formatDistance(distanceM) {
   return distanceM > 0 ? `${(distanceM / 1000).toFixed(2)} km` : "—";
 }
 
 export default function Trails() {
+  const { user } = useAuth();
   const [routes, setRoutes] = useState([]);
+  const [activityFeatures, setActivityFeatures] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [activityLoading, setActivityLoading] = useState(true);
+  const [activityError, setActivityError] = useState(null);
   const [error, setError] = useState(null);
 
   useEffect(() => {
@@ -21,9 +28,7 @@ export default function Trails() {
 
         const { data: routeRows, error: routesError } = await supabase
           .from("routes")
-          .select(
-            "id, name, slug, route_type, countries, description, source, source_url, source_version",
-          )
+          .select("id, name, description, source_url")
           .order("name", { ascending: true });
 
         if (routesError) throw routesError;
@@ -31,7 +36,7 @@ export default function Trails() {
         const { data: versions, error: versionsError } = routeRows?.length
           ? await supabase
               .from("route_versions")
-              .select("route_id, version_number, distance_m")
+              .select("route_id, distance_m, map_geometry_geojson")
               .in(
                 "route_id",
                 routeRows.map((route) => route.id),
@@ -49,8 +54,22 @@ export default function Trails() {
           const version = versionsByRoute.get(route.id);
           return {
             ...route,
-            version: version?.version_number ?? null,
             totalDistanceM: Number(version?.distance_m) || 0,
+            geojson: {
+              type: "FeatureCollection",
+              features: version?.map_geometry_geojson
+                ? [
+                    {
+                      type: "Feature",
+                      properties: {
+                        routeName: route.name,
+                        distance_m: version.distance_m,
+                      },
+                      geometry: version.map_geometry_geojson,
+                    },
+                  ]
+                : [],
+            },
           };
         });
 
@@ -70,12 +89,45 @@ export default function Trails() {
       }
     }
 
+    async function loadActivities() {
+      try {
+        const features = await loadUserActivityFeatures(supabase, user.id);
+        if (!cancelled) setActivityFeatures(features);
+      } catch (loadError) {
+        console.warn("Fout bij laden activiteiten:", {
+          message: loadError.message,
+          details: loadError.details,
+          hint: loadError.hint,
+          code: loadError.code,
+        });
+        if (!cancelled) setActivityError(loadError.message);
+      } finally {
+        if (!cancelled) setActivityLoading(false);
+      }
+    }
+
     loadRoutes();
+    loadActivities();
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [user.id]);
+
+  const trailProgress = useMemo(
+    () => calculateTrailProgress(routes, activityFeatures, 500),
+    [routes, activityFeatures],
+  );
+  const progressByRoute = useMemo(
+    () =>
+      new Map(
+        trailProgress.matchedRoutes.map((route) => [
+          route.id,
+          route.distanceM,
+        ]),
+      ),
+    [trailProgress],
+  );
 
   return (
     <div className="standard-page">
@@ -88,7 +140,10 @@ export default function Trails() {
           <h1>
             All <em>routes.</em>
           </h1>
-          <p>Alle routes en hun huidige eigenschappen.</p>
+          <p>
+            Alle routes, hun eigenschappen en jouw wandelafstand binnen 500 m
+            van elke route.
+          </p>
         </div>
         {!loading && !error && (
           <div className="route-count">{routes.length} routes</div>
@@ -105,6 +160,18 @@ export default function Trails() {
           Routes konden niet worden geladen: {error}
         </div>
       )}
+      {activityError && (
+        <div className="route-page-message route-page-error" role="alert">
+          Je trailvoortgang kon niet worden geladen: {activityError}
+        </div>
+      )}
+      {!loading && !error && !activityLoading && !activityError && (
+        <p className="route-progress-note">
+          {activityFeatures.length > 0
+            ? "Afstand is gebaseerd op GPS-tracklengte binnen 500 m van een route. Herhaalde wandelingen tellen opnieuw mee."
+            : "Importeer activiteiten met GPS-tracks om je voortgang per route te zien."}
+        </p>
+      )}
       {!loading && !error && routes.length === 0 && (
         <div className="empty-state">
           <h2>Je routedatabank is nog leeg</h2>
@@ -113,36 +180,27 @@ export default function Trails() {
       )}
 
       {!loading && !error && routes.length > 0 && (
-        <div className="routes-table-wrap">
+        <div
+          className="routes-table-wrap"
+          tabIndex={0}
+          aria-label="Scroll route table horizontally"
+        >
           <table className="routes-table">
             <caption className="visually-hidden">Alle routes en eigenschappen</caption>
             <thead>
               <tr>
                 <th scope="col">Route</th>
-                <th scope="col">Slug</th>
-                <th scope="col">Type</th>
-                <th scope="col">Landen</th>
                 <th scope="col">Beschrijving</th>
-                <th scope="col">Bron</th>
                 <th scope="col">Bron-URL</th>
-                <th scope="col">Bronversie</th>
                 <th scope="col">Afstand</th>
-                <th scope="col">Huidige versie</th>
+                <th scope="col">Jouw afstand (500 m)</th>
               </tr>
             </thead>
             <tbody>
               {routes.map((route) => (
                 <tr key={route.id}>
                   <th scope="row">{route.name}</th>
-                  <td>{route.slug || "—"}</td>
-                  <td>{route.route_type || "—"}</td>
-                  <td>
-                    {Array.isArray(route.countries)
-                      ? route.countries.join(", ") || "—"
-                      : route.countries || "—"}
-                  </td>
                   <td className="route-description">{route.description || "—"}</td>
-                  <td>{route.source || "—"}</td>
                   <td>
                     {route.source_url ? (
                       <a
@@ -157,9 +215,14 @@ export default function Trails() {
                       "—"
                     )}
                   </td>
-                  <td>{route.source_version || "—"}</td>
                   <td>{formatDistance(route.totalDistanceM)}</td>
-                  <td>{route.version ?? "Geen huidige versie"}</td>
+                  <td>
+                    {activityLoading
+                      ? "Berekenen..."
+                      : activityError
+                        ? "Niet beschikbaar"
+                        : formatDistance(progressByRoute.get(route.id) || 0)}
+                  </td>
                 </tr>
               ))}
             </tbody>

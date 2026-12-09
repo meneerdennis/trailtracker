@@ -41,6 +41,8 @@ TrailTracker uses React as the frontend, Parcel as the bundler, and Supabase wit
 
 Activity imports accept a Strava ZIP archive or an individual GPX, FIT, or TCX file. Files are parsed in the browser; walking and hiking summaries and available track geometry are saved to the signed-in user's private `user_activities` table. The original GPS geometry is retained, while a simplified copy is used for faster map rendering. Apply the migrations with `supabase db push` before importing.
 
+The map estimates trail progress by measuring activity-track distance within 500 m of each current route geometry. The matching radius can be changed to 250 m, 500 m, 1 km, or 2 km on the map; the Routes page shows per-route progress at the default 500 m. Totals count repeated activity distance each time it was walked. The overall map total counts overlapping trail sections once, while those sections contribute to each trail's individual total.
+
 ## Route synchronization
 
 The `sync-gr-routes` Supabase Edge Function imports route geometry from Waymarked Trails for the registered OSM relations. It creates a new route version only when the geometry changes. Each version stores one full GeoJSON geometry and a simplified map geometry with its distance, rather than individual route segments. The map caches this mostly static route data in the browser for one hour. Monthly checks for E1–E12 and GR5 are staggered across days 1–13 at 03:00 UTC by migrations in `supabase/migrations`.

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowUpRight,
   ArrowRight,
@@ -15,12 +15,16 @@ import {
 import { Link } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { supabase } from "../supabaseClient";
+import { loadUserActivityFeatures } from "../services/activityTracks";
+import { calculateTrailProgress } from "../services/trailProgress";
 
 export default function Dashboard() {
   const { user } = useAuth();
   const [activityCount, setActivityCount] = useState(null);
   const [recentActivities, setRecentActivities] = useState([]);
   const [activityError, setActivityError] = useState("");
+  const [trailProgress, setTrailProgress] = useState(null);
+  const [trailProgressError, setTrailProgressError] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -50,18 +54,105 @@ export default function Dashboard() {
     };
   }, [user.id]);
 
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadTrailProgress() {
+      try {
+        const { data: routeRows, error: routesError } = await supabase
+          .from("routes")
+          .select("id, name")
+          .order("name", { ascending: true });
+
+        if (routesError) throw routesError;
+
+        const { data: versions, error: versionsError } = routeRows?.length
+          ? await supabase
+              .from("route_versions")
+              .select("route_id, map_geometry_geojson")
+              .in(
+                "route_id",
+                routeRows.map((route) => route.id),
+              )
+              .eq("is_current", true)
+          : { data: [], error: null };
+
+        if (versionsError) throw versionsError;
+
+        const versionsByRoute = new Map(
+          (versions || []).map((version) => [version.route_id, version]),
+        );
+        const routes = (routeRows || []).map((route) => {
+          const geometry = versionsByRoute.get(route.id)?.map_geometry_geojson;
+          return {
+            ...route,
+            geojson: {
+              type: "FeatureCollection",
+              features: geometry ? [{ geometry }] : [],
+            },
+          };
+        });
+        const activityFeatures = await loadUserActivityFeatures(
+          supabase,
+          user.id,
+        );
+        const progress = calculateTrailProgress(routes, activityFeatures, 500);
+
+        if (!cancelled) setTrailProgress(progress);
+      } catch (loadError) {
+        console.warn("Fout bij berekenen trailvoortgang:", {
+          message: loadError.message,
+          details: loadError.details,
+          hint: loadError.hint,
+          code: loadError.code,
+        });
+        if (!cancelled) {
+          setTrailProgressError(
+            loadError.message || "Trailvoortgang kon niet worden berekend.",
+          );
+        }
+      }
+    }
+
+    loadTrailProgress();
+    return () => {
+      cancelled = true;
+    };
+  }, [user.id]);
+
+  const longestTrail = useMemo(
+    () =>
+      trailProgress?.matchedRoutes.reduce(
+        (longest, route) =>
+          !longest || route.distanceM > longest.distanceM ? route : longest,
+        null,
+      ) || null,
+    [trailProgress],
+  );
+
   const stats = [
     {
       label: "TRAILKILOMETERS",
-      value: "—",
-      note: "Wordt berekend na routevergelijking",
+      value:
+        trailProgress === null
+          ? "—"
+          : `${(trailProgress.totalDistanceM / 1000).toFixed(2)} km`,
+      note: trailProgressError
+        ? "Voortgang niet beschikbaar"
+        : trailProgress
+          ? "Binnen 500 m van een trail"
+          : "Voortgang laden...",
       icon: Route,
       tone: "green",
     },
     {
       label: "ROUTES ONTDEKT",
-      value: "0",
-      note: "Europese trails in je collectie",
+      value: trailProgress?.matchedRoutes.length ?? "—",
+      note: trailProgressError
+        ? "Voortgang niet beschikbaar"
+        : trailProgress
+          ? "Trails waarop je al hebt gelopen"
+          : "Voortgang laden...",
       icon: Compass,
       tone: "blue",
     },
@@ -77,8 +168,15 @@ export default function Dashboard() {
     },
     {
       label: "LANGSTE TRAIL",
-      value: "—",
-      note: "Nog te ontdekken",
+      value: longestTrail?.name || "—",
+      note: longestTrail
+        ? `${(longestTrail.distanceM / 1000).toFixed(2)} km bewandeld`
+        : trailProgress
+          ? "Nog geen trail geraakt"
+          : trailProgressError
+            ? "Voortgang niet beschikbaar"
+            : "Voortgang laden...",
+      trailName: Boolean(longestTrail),
       icon: Trophy,
       tone: "purple",
     },
@@ -119,17 +217,27 @@ export default function Dashboard() {
         </div>
       </section>
       <section className="stats-grid">
-        {stats.map(({ label, value, note, icon: Icon, tone }) => (
+        {stats.map(({ label, value, note, icon: Icon, tone, trailName }) => (
           <article className="stat-card" key={label}>
             <div className={`stat-icon ${tone}`}>
               <Icon size={18} />
             </div>
             <div className="stat-label">{label}</div>
-            <div className="stat-value">{value}</div>
+            <div
+              className={`stat-value${trailName ? " stat-value-trail-name" : ""}`}
+              title={trailName ? value : undefined}
+            >
+              {value}
+            </div>
             <div className="stat-note">{note}</div>
           </article>
         ))}
       </section>
+      {trailProgressError && (
+        <div className="route-page-message route-page-error" role="alert">
+          Trailvoortgang kon niet worden geladen: {trailProgressError}
+        </div>
+      )}
       <section className="content-grid">
         <article className="panel map-preview-panel">
           <div className="panel-heading">

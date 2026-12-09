@@ -5,7 +5,9 @@ import * as L from "leaflet";
 
 import { useAuth } from "../contexts/AuthContext";
 import { supabase } from "../supabaseClient";
+import { loadUserActivityFeatures } from "../services/activityTracks";
 import { readCachedRoutes, writeCachedRoutes } from "../services/routeCache";
+import { calculateTrailProgress } from "../services/trailProgress";
 
 import "leaflet/dist/leaflet.css";
 
@@ -21,7 +23,7 @@ const ROUTE_COLORS = [
 ];
 
 const ROUTE_CACHE_TTL = 60 * 60 * 1000;
-const ACTIVITY_PAGE_SIZE = 50;
+const MATCH_TOLERANCE_OPTIONS = [250, 500, 1000, 2000];
 const ACTIVITY_OUTLINE_STYLE = {
   color: "#101713",
   weight: 9,
@@ -37,11 +39,6 @@ const ACTIVITY_LINE_STYLE = {
   lineCap: "round",
   lineJoin: "round",
 };
-
-function isStatementTimeout(error) {
-  const message = error?.message?.toLowerCase() || "";
-  return error?.code === "57014" || message.includes("statement timeout");
-}
 
 function FitBounds({ bounds }) {
   const map = useMap();
@@ -66,6 +63,11 @@ function escapeHtml(value) {
     };
     return entities[character];
   });
+}
+
+function formatTrailDistance(distanceM) {
+  if (distanceM > 0 && distanceM < 5) return "<0.01 km";
+  return `${(distanceM / 1000).toFixed(2)} km`;
 }
 
 function RouteGroup({
@@ -134,6 +136,7 @@ export default function MapPage() {
   const [activityLoading, setActivityLoading] = useState(true);
   const [activityError, setActivityError] = useState(null);
   const [activitiesVisible, setActivitiesVisible] = useState(true);
+  const [matchToleranceM, setMatchToleranceM] = useState(500);
   const [selectedRouteIds, setSelectedRouteIds] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -143,67 +146,7 @@ export default function MapPage() {
 
     async function loadActivities() {
       try {
-        const activities = [];
-        let offset = 0;
-        let pageSize = ACTIVITY_PAGE_SIZE;
-        let hasMore = true;
-
-        while (hasMore) {
-          const { data, error: activitiesError } = await supabase
-            .from("user_activities")
-            .select(
-              "id, name, activity_type, started_at, distance_m, track_geojson_simplified",
-            )
-            .eq("user_id", user.id)
-            .not("track_geojson", "is", null)
-            .not("track_geojson_simplified", "is", null)
-            .order("started_at", { ascending: false, nullsFirst: false })
-            .order("id", { ascending: true })
-            .range(offset, offset + pageSize - 1);
-
-          if (activitiesError) {
-            if (isStatementTimeout(activitiesError) && pageSize > 1) {
-              pageSize = Math.max(1, Math.floor(pageSize / 2));
-              continue;
-            }
-            throw activitiesError;
-          }
-
-          const page = data || [];
-          activities.push(...page);
-          hasMore = page.length === pageSize;
-          offset += page.length;
-        }
-
-        const features = activities.flatMap((activity) => {
-          const geometry = activity.track_geojson_simplified;
-          if (
-            geometry?.type !== "LineString" ||
-            !Array.isArray(geometry.coordinates) ||
-            geometry.coordinates.length < 2 ||
-            !geometry.coordinates.every(
-              (coordinate) =>
-                Array.isArray(coordinate) &&
-                coordinate.length >= 2 &&
-                Number.isFinite(coordinate[0]) &&
-                Number.isFinite(coordinate[1]),
-            )
-          ) {
-            return [];
-          }
-
-          return [{
-            type: "Feature",
-            properties: {
-              activityId: activity.id,
-              activityName: activity.name,
-              activityType: activity.activity_type,
-              startedAt: activity.started_at,
-              distanceM: activity.distance_m,
-            },
-            geometry,
-          }];
-        });
+        const features = await loadUserActivityFeatures(supabase, user.id);
 
         if (!cancelled) {
           setActivityFeatures(features);
@@ -340,6 +283,10 @@ export default function MapPage() {
   const activityGeoJson = useMemo(
     () => ({ type: "FeatureCollection", features: activityFeatures }),
     [activityFeatures],
+  );
+  const trailProgress = useMemo(
+    () => calculateTrailProgress(routeData, activityFeatures, matchToleranceM),
+    [routeData, activityFeatures, matchToleranceM],
   );
   const eRoutes = routeData.filter((route) =>
     /^e\d+(?:-|$)/i.test(route.slug || ""),
@@ -490,6 +437,80 @@ export default function MapPage() {
           </details>
         )}
       </div>
+
+      {!loading &&
+        !activityLoading &&
+        !error &&
+        !activityError &&
+        routeData.length > 0 && (
+          <section
+            className="trail-progress-panel"
+            aria-labelledby="trail-progress-title"
+          >
+            <div className="trail-progress-heading">
+              <div>
+                <div className="eyebrow">
+                  <span className="eyebrow-line" />
+                  YOUR ROUTE HISTORY
+                </div>
+                <h2 id="trail-progress-title">Your trail progress</h2>
+              </div>
+              <label className="trail-progress-tolerance">
+                Match activity within
+                <select
+                  value={matchToleranceM}
+                  onChange={(event) =>
+                    setMatchToleranceM(Number(event.target.value))
+                  }
+                >
+                  {MATCH_TOLERANCE_OPTIONS.map((tolerance) => (
+                    <option key={tolerance} value={tolerance}>
+                      {tolerance >= 1000
+                        ? `${tolerance / 1000} km`
+                        : `${tolerance} m`}
+                    </option>
+                  ))}
+                </select>
+                of a trail
+              </label>
+            </div>
+            <div className="trail-progress-summary">
+              <div className="trail-progress-total">
+                <span>Total distance on trails</span>
+                <strong>
+                  {formatTrailDistance(trailProgress.totalDistanceM)}
+                </strong>
+              </div>
+              <div className="trail-progress-routes">
+                <span>Trails touched</span>
+                <strong>{trailProgress.matchedRoutes.length}</strong>
+              </div>
+            </div>
+            {trailProgress.matchedRoutes.length > 0 ? (
+              <ul className="trail-progress-list">
+                {trailProgress.matchedRoutes.map((route) => (
+                  <li key={route.id}>
+                    <span className="trail-progress-route-name">
+                      <i style={{ background: route.color }} />
+                      {route.name}
+                    </span>
+                    <strong>{formatTrailDistance(route.distanceM)}</strong>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="trail-progress-empty">
+                {activityFeatures.length > 0
+                  ? `No activity distance found within ${
+                      matchToleranceM >= 1000
+                        ? `${matchToleranceM / 1000} km`
+                        : `${matchToleranceM} m`
+                    } of a trail.`
+                  : "Import activities with GPS tracks to see your trail progress."}
+              </p>
+            )}
+          </section>
+        )}
 
       {error && <div className="route-page-message route-page-error">{error}</div>}
 
