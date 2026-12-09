@@ -2,8 +2,13 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { GeoJSON, MapContainer, TileLayer, useMap } from "react-leaflet";
 import { MapPin } from "lucide-react";
 import * as L from "leaflet";
+import { Link } from "react-router-dom";
 
 import { useAuth } from "../contexts/AuthContext";
+import {
+  formatMatchTolerance,
+  usePreferences,
+} from "../contexts/PreferencesContext";
 import { supabase } from "../supabaseClient";
 import { loadUserActivityFeatures } from "../services/activityTracks";
 import { readCachedRoutes, writeCachedRoutes } from "../services/routeCache";
@@ -23,7 +28,9 @@ const ROUTE_COLORS = [
 ];
 
 const ROUTE_CACHE_TTL = 60 * 60 * 1000;
-const MATCH_TOLERANCE_OPTIONS = [250, 500, 1000, 2000];
+const MAP_TILE_URL = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
+const MAP_TILE_ATTRIBUTION =
+  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 const ACTIVITY_OUTLINE_STYLE = {
   color: "#101713",
   weight: 9,
@@ -131,12 +138,12 @@ function RouteGroup({
 
 export default function MapPage() {
   const { user } = useAuth();
+  const { matchToleranceM } = usePreferences();
   const [routeData, setRouteData] = useState([]);
   const [activityFeatures, setActivityFeatures] = useState([]);
   const [activityLoading, setActivityLoading] = useState(true);
   const [activityError, setActivityError] = useState(null);
   const [activitiesVisible, setActivitiesVisible] = useState(true);
-  const [matchToleranceM, setMatchToleranceM] = useState(500);
   const [selectedRouteIds, setSelectedRouteIds] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -455,24 +462,9 @@ export default function MapPage() {
                 </div>
                 <h2 id="trail-progress-title">Your trail progress</h2>
               </div>
-              <label className="trail-progress-tolerance">
-                Match activity within
-                <select
-                  value={matchToleranceM}
-                  onChange={(event) =>
-                    setMatchToleranceM(Number(event.target.value))
-                  }
-                >
-                  {MATCH_TOLERANCE_OPTIONS.map((tolerance) => (
-                    <option key={tolerance} value={tolerance}>
-                      {tolerance >= 1000
-                        ? `${tolerance / 1000} km`
-                        : `${tolerance} m`}
-                    </option>
-                  ))}
-                </select>
-                of a trail
-              </label>
+              <Link className="trail-progress-tolerance" to="/settings">
+                Match radius: {formatMatchTolerance(matchToleranceM)} · Settings
+              </Link>
             </div>
             <div className="trail-progress-summary">
               <div className="trail-progress-total">
@@ -501,11 +493,7 @@ export default function MapPage() {
             ) : (
               <p className="trail-progress-empty">
                 {activityFeatures.length > 0
-                  ? `No activity distance found within ${
-                      matchToleranceM >= 1000
-                        ? `${matchToleranceM / 1000} km`
-                        : `${matchToleranceM} m`
-                    } of a trail.`
+                    ? `No activity distance found within ${formatMatchTolerance(matchToleranceM)} of a trail.`
                   : "Import activities with GPS tracks to see your trail progress."}
               </p>
             )}
@@ -547,8 +535,8 @@ export default function MapPage() {
             className="leaflet-map"
           >
             <TileLayer
-              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+              attribution={MAP_TILE_ATTRIBUTION}
+              url={MAP_TILE_URL}
             />
 
             {selectedRoutes.map(

@@ -14,12 +14,17 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
+import {
+  formatMatchTolerance,
+  usePreferences,
+} from "../contexts/PreferencesContext";
 import { supabase } from "../supabaseClient";
 import { loadUserActivityFeatures } from "../services/activityTracks";
 import { calculateTrailProgress } from "../services/trailProgress";
 
 export default function Dashboard() {
   const { user } = useAuth();
+  const { matchToleranceM } = usePreferences();
   const [activityCount, setActivityCount] = useState(null);
   const [recentActivities, setRecentActivities] = useState([]);
   const [activityError, setActivityError] = useState("");
@@ -96,7 +101,11 @@ export default function Dashboard() {
           supabase,
           user.id,
         );
-        const progress = calculateTrailProgress(routes, activityFeatures, 500);
+        const progress = calculateTrailProgress(
+          routes,
+          activityFeatures,
+          matchToleranceM,
+        );
 
         if (!cancelled) setTrailProgress(progress);
       } catch (loadError) {
@@ -118,7 +127,7 @@ export default function Dashboard() {
     return () => {
       cancelled = true;
     };
-  }, [user.id]);
+  }, [user.id, matchToleranceM]);
 
   const longestTrail = useMemo(
     () =>
@@ -140,7 +149,7 @@ export default function Dashboard() {
       note: trailProgressError
         ? "Voortgang niet beschikbaar"
         : trailProgress
-          ? "Binnen 500 m van een trail"
+          ? `Binnen ${formatMatchTolerance(matchToleranceM)} van een trail`
           : "Voortgang laden...",
       icon: Route,
       tone: "green",

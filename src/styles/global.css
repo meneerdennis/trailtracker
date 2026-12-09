@@ -1,5 +1,6 @@
 :root {
   font-family: "DM Sans", sans-serif;
+  color-scheme: dark;
   color: #e8eee9;
   background: #101713;
   font-synthesis: none;
@@ -998,15 +999,6 @@ a {
   font-size: 11px;
 }
 
-.trail-progress-tolerance select {
-  padding: 7px 9px;
-  border: 1px solid #3a4c3e;
-  border-radius: 6px;
-  background: #101713;
-  color: var(--white);
-  font: inherit;
-}
-
 .trail-progress-summary {
   gap: 30px;
   margin: 18px 0 12px;
@@ -1469,8 +1461,7 @@ a {
   background: #202d25;
 }
 .leaflet-tile {
-  filter: brightness(0.65) invert(1) contrast(2.5) hue-rotate(160deg)
-    saturate(0.35) brightness(0.65);
+  filter: none;
 }
 .leaflet-container {
   font-family: "DM Sans", sans-serif;
@@ -2342,4 +2333,537 @@ a {
     font-size: 8px;
     padding: 8px 10px;
   }
+}
+
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 15px;
+}
+
+.settings-card {
+  padding: 22px;
+}
+
+.settings-card-icon {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  margin-bottom: 15px;
+  color: #a9d0ad;
+  background: #223328;
+}
+
+.settings-card h2 {
+  margin: 0;
+  font: 650 18px Manrope, sans-serif;
+}
+
+.settings-card p {
+  max-width: 540px;
+  color: #8d9b91;
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.settings-field {
+  display: grid;
+  gap: 7px;
+  width: 100%;
+  margin-top: 12px;
+  color: #a1ada4;
+  font-size: 11px;
+}
+
+.settings-field select {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #344238;
+  border-radius: 7px;
+  background: #101713;
+  color: var(--white);
+  font: inherit;
+}
+
+.trail-progress-tolerance {
+  text-decoration: none;
+}
+
+.trail-progress-tolerance:hover {
+  color: #c5e1c8;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  color: #233128;
+  background: #f3f6f2;
+  --bg: #f3f6f2;
+  --panel: #ffffff;
+  --panel2: #edf2ed;
+  --line: #d7e0d7;
+  --muted: #59685d;
+  --green: #397548;
+  --green2: #568461;
+  --white: #233128;
+}
+
+:root[data-theme="light"] body {
+  color: #233128;
+  background: var(--bg);
+}
+
+:root[data-theme="light"] .sidebar,
+:root[data-theme="light"] .topbar,
+:root[data-theme="light"] .stat-card,
+:root[data-theme="light"] .panel,
+:root[data-theme="light"] .route-count,
+:root[data-theme="light"] .route-page-message,
+:root[data-theme="light"] .trail-progress-panel,
+:root[data-theme="light"] .routes-table-wrap,
+:root[data-theme="light"] .activity-list,
+:root[data-theme="light"] .route-info-panel,
+:root[data-theme="light"] .route-selector-wrap,
+:root[data-theme="light"] .map-empty-wrap,
+:root[data-theme="light"] .login-card,
+:root[data-theme="light"] .settings-card {
+  background: var(--panel);
+  border-color: var(--line);
+}
+
+:root[data-theme="light"] .sidebar {
+  box-shadow: 3px 0 18px #2030260d;
+}
+
+:root[data-theme="light"] .brand-mark,
+:root[data-theme="light"] .avatar,
+:root[data-theme="light"] .top-avatar,
+:root[data-theme="light"] .sidebar-tip,
+:root[data-theme="light"] .step,
+:root[data-theme="light"] .empty-state,
+:root[data-theme="light"] .map-empty-note {
+  border-color: var(--line);
+}
+
+:root[data-theme="light"] .footer {
+  border-color: var(--line);
+}
+
+:root[data-theme="light"] .brand-mark,
+:root[data-theme="light"] .sidebar-tip,
+:root[data-theme="light"] .tip-icon,
+:root[data-theme="light"] .nav-link:hover,
+:root[data-theme="light"] .nav-link.active,
+:root[data-theme="light"] .stat-icon.green,
+:root[data-theme="light"] .stat-icon.blue,
+:root[data-theme="light"] .stat-icon.amber,
+:root[data-theme="light"] .stat-icon.purple,
+:root[data-theme="light"] .map-pin,
+:root[data-theme="light"] .empty-icon,
+:root[data-theme="light"] .map-empty-icon,
+:root[data-theme="light"] .empty-state-icon,
+:root[data-theme="light"] .activity-item-icon,
+:root[data-theme="light"] .settings-card-icon,
+:root[data-theme="light"] .login-logo {
+  color: #397548;
+  background: #e7f0e7;
+}
+
+:root[data-theme="light"] .avatar,
+:root[data-theme="light"] .top-avatar {
+  color: #315f3a;
+}
+
+:root[data-theme="light"] .nav-link {
+  color: #526257;
+}
+
+:root[data-theme="light"] .nav-link:hover,
+:root[data-theme="light"] .nav-link.active {
+  color: #285d36;
+}
+
+:root[data-theme="light"] .nav-link.active {
+  box-shadow: inset 2px 0 #397548;
+}
+
+:root[data-theme="light"] .sidebar-tip strong,
+:root[data-theme="light"] .sidebar-tip p,
+:root[data-theme="light"] .brand-name span,
+:root[data-theme="light"] .mobile-brand span,
+:root[data-theme="light"] .profile-copy strong,
+:root[data-theme="light"] .breadcrumb strong,
+:root[data-theme="light"] .welcome-row h1,
+:root[data-theme="light"] .page-heading h1,
+:root[data-theme="light"] .panel h2,
+:root[data-theme="light"] .getting-started h2,
+:root[data-theme="light"] .stat-value,
+:root[data-theme="light"] .empty-row strong,
+:root[data-theme="light"] .map-empty strong,
+:root[data-theme="light"] .map-empty-wrap h2,
+:root[data-theme="light"] .routes-table tbody th,
+:root[data-theme="light"] .route-info-value,
+:root[data-theme="light"] .activity-list-heading strong,
+:root[data-theme="light"] .activity-item-main strong,
+:root[data-theme="light"] .activity-item-stat strong,
+:root[data-theme="light"] .route-popup-content,
+:root[data-theme="light"] .route-popup-distance,
+:root[data-theme="light"] .route-selector,
+:root[data-theme="light"] .route-selector option,
+:root[data-theme="light"] .settings-card h2,
+:root[data-theme="light"] .login-heading h1 {
+  color: #233128;
+}
+
+:root[data-theme="light"] .brand-subtitle,
+:root[data-theme="light"] .nav-caption,
+:root[data-theme="light"] .section-kicker,
+:root[data-theme="light"] .profile-copy span,
+:root[data-theme="light"] .breadcrumb span:first-child,
+:root[data-theme="light"] .crumb-slash,
+:root[data-theme="light"] .region-pill,
+:root[data-theme="light"] .footer,
+:root[data-theme="light"] .welcome-copy,
+:root[data-theme="light"] .page-heading p,
+:root[data-theme="light"] .stat-label,
+:root[data-theme="light"] .stat-note,
+:root[data-theme="light"] .getting-started > p,
+:root[data-theme="light"] .step > span:first-child,
+:root[data-theme="light"] .step small,
+:root[data-theme="light"] .empty-row span,
+:root[data-theme="light"] .map-empty span,
+:root[data-theme="light"] .map-scale,
+:root[data-theme="light"] .map-route-selector summary span,
+:root[data-theme="light"] .map-route-group-count,
+:root[data-theme="light"] .map-other-routes h3,
+:root[data-theme="light"] .route-progress-note,
+:root[data-theme="light"] .trail-progress-summary span,
+:root[data-theme="light"] .trail-progress-empty,
+:root[data-theme="light"] .routes-table thead th,
+:root[data-theme="light"] .routes-table tbody td,
+:root[data-theme="light"] .route-info-label,
+:root[data-theme="light"] .route-selector-label,
+:root[data-theme="light"] .map-empty-wrap p,
+:root[data-theme="light"] .empty-state p,
+:root[data-theme="light"] .secondary-button small,
+:root[data-theme="light"] .dropzone span,
+:root[data-theme="light"] .dropzone small,
+:root[data-theme="light"] .privacy-note,
+:root[data-theme="light"] .activity-list-heading,
+:root[data-theme="light"] .activity-item-main span,
+:root[data-theme="light"] .activity-item-stat span,
+:root[data-theme="light"] .import-help ol,
+:root[data-theme="light"] .route-popup-version,
+:root[data-theme="light"] .settings-card p,
+:root[data-theme="light"] .settings-field {
+  color: #59685d;
+}
+
+:root[data-theme="light"] .eyebrow,
+:root[data-theme="light"] .welcome-row h1 em,
+:root[data-theme="light"] .page-heading h1 em,
+:root[data-theme="light"] .text-link,
+:root[data-theme="light"] .step > a,
+:root[data-theme="light"] .step-check,
+:root[data-theme="light"] .route-source-link,
+:root[data-theme="light"] .trail-progress-tolerance,
+:root[data-theme="light"] .trail-progress-summary strong,
+:root[data-theme="light"] .trail-progress-list li strong,
+:root[data-theme="light"] .route-popup-route,
+:root[data-theme="light"] .login-brand-name span,
+:root[data-theme="light"] .login-message {
+  color: #397548;
+}
+
+:root[data-theme="light"] .text-link:hover,
+:root[data-theme="light"] .route-source-link:hover,
+:root[data-theme="light"] .trail-progress-tolerance:hover {
+  color: #285d36;
+}
+
+:root[data-theme="light"] .map-preview {
+  background: radial-gradient(
+    ellipse at 30% 45%,
+    #eef4ed 0,
+    #e5eee5 45%,
+    #dce8dd 100%
+  );
+}
+
+:root[data-theme="light"] .map-grid {
+  opacity: 0.18;
+  background-image:
+    linear-gradient(35deg, transparent 48%, #9bb19c 49%, transparent 50%),
+    linear-gradient(120deg, transparent 48%, #9bb19c 49%, transparent 50%);
+}
+
+:root[data-theme="light"] .map-lines {
+  stroke: #4a8254;
+}
+
+:root[data-theme="light"] .map-empty strong,
+:root[data-theme="light"] .quote-panel p {
+  color: #233128;
+}
+
+:root[data-theme="light"] .map-pin {
+  border-color: #b7cfb9;
+}
+
+:root[data-theme="light"] .map-cta {
+  border-color: #a5c1a8;
+  color: #315f3a;
+}
+
+:root[data-theme="light"] .quote-panel {
+  background: #e9f1e8;
+  border-color: #d0dfd0;
+}
+
+:root[data-theme="light"] .quote-mark,
+:root[data-theme="light"] .quote-panel > span,
+:root[data-theme="light"] .quote-decoration {
+  color: #568461;
+}
+
+:root[data-theme="light"] .map-route-selector,
+:root[data-theme="light"] .map-route-selector summary,
+:root[data-theme="light"] .map-route-options,
+:root[data-theme="light"] .map-route-option:hover,
+:root[data-theme="light"] .map-key,
+:root[data-theme="light"] .activity-list-heading,
+:root[data-theme="light"] .route-selector,
+:root[data-theme="light"] .icon-button,
+:root[data-theme="light"] .secondary-button {
+  background: #edf2ed;
+  border-color: var(--line);
+  color: #35463a;
+}
+
+:root[data-theme="light"] .map-route-group-heading,
+:root[data-theme="light"] .map-route-actions button,
+:root[data-theme="light"] .map-route-option,
+:root[data-theme="light"] .map-legend span,
+:root[data-theme="light"] .map-key-item,
+:root[data-theme="light"] .trail-progress-tolerance,
+:root[data-theme="light"] .trail-progress-list li {
+  color: #35463a;
+}
+
+:root[data-theme="light"] .route-admin-form label,
+:root[data-theme="light"] .map-key > strong,
+:root[data-theme="light"] .import-help strong {
+  color: #35463a;
+}
+
+:root[data-theme="light"] .region-pill {
+  border-color: var(--line);
+}
+
+:root[data-theme="light"] .route-sync-button,
+:root[data-theme="light"] .privacy-note svg {
+  color: #397548;
+}
+
+:root[data-theme="light"] .activity-popup-label {
+  color: #008477;
+}
+
+:root[data-theme="light"] .art-coord,
+:root[data-theme="light"] .art-label,
+:root[data-theme="light"] .welcome-art,
+:root[data-theme="light"] .footer-dot {
+  color: #568461;
+}
+
+:root[data-theme="light"] .nav-dot,
+:root[data-theme="light"] .live-dot,
+:root[data-theme="light"] .eyebrow-line {
+  background-color: #568461;
+}
+
+:root[data-theme="light"] .auth-loading {
+  color: #397548;
+}
+
+:root[data-theme="light"] .leaflet-map {
+  background: #e7eee8;
+}
+
+:root[data-theme="dark"] .leaflet-tile {
+  filter: brightness(0.65) invert(1) contrast(2.5) hue-rotate(160deg)
+    saturate(0.35) brightness(0.65);
+}
+
+:root[data-theme="light"] .leaflet-tile {
+  filter: none;
+}
+
+:root[data-theme="light"] .route-count,
+:root[data-theme="light"] .route-page-message,
+:root[data-theme="light"] .map-overlay-note,
+:root[data-theme="light"] .map-empty-note {
+  color: #35463a;
+}
+
+:root[data-theme="light"] .trail-progress-list li,
+:root[data-theme="light"] .routes-table th,
+:root[data-theme="light"] .routes-table td,
+:root[data-theme="light"] .activity-item,
+:root[data-theme="light"] .empty-row,
+:root[data-theme="light"] .profile-row,
+:root[data-theme="light"] .activity-list-heading,
+:root[data-theme="light"] .route-info-panel,
+:root[data-theme="light"] .route-selector-wrap,
+:root[data-theme="light"] .route-admin-panel {
+  border-color: var(--line);
+}
+
+:root[data-theme="light"] .settings-field select,
+:root[data-theme="light"] .route-name-edit input,
+:root[data-theme="light"] .route-admin-form input,
+:root[data-theme="light"] .route-selector,
+:root[data-theme="light"] .login-tabs,
+:root[data-theme="light"] .login-input {
+  background: #ffffff;
+  border-color: #cbd7cc;
+  color: #233128;
+}
+
+:root[data-theme="light"] .primary-button,
+:root[data-theme="light"] .login-submit {
+  background: #397548;
+  color: #ffffff;
+}
+
+:root[data-theme="light"] .primary-button:hover,
+:root[data-theme="light"] .login-submit:hover {
+  background: #2f653d;
+}
+
+:root[data-theme="light"] .secondary-button:hover,
+:root[data-theme="light"] .icon-button:hover,
+:root[data-theme="light"] .import-tabs button.selected {
+  background: #e3eee3;
+  border-color: #a8c6ab;
+  color: #315f3a;
+}
+
+:root[data-theme="light"] .import-tabs button {
+  background: #f5f8f5;
+  border-color: var(--line);
+  color: #59685d;
+}
+
+:root[data-theme="light"] .dropzone {
+  background: #f7faf7;
+  border-color: #b9cbb9;
+}
+
+:root[data-theme="light"] .dropzone.dragging {
+  background: #e8f2e8;
+  border-color: #568461;
+}
+
+:root[data-theme="light"] .upload-symbol {
+  background: #e3eee3;
+  color: #397548;
+}
+
+:root[data-theme="light"] .import-feedback.success,
+:root[data-theme="light"] .login-message {
+  background: #e8f3e8;
+  border-color: #c5ddc7;
+  color: #315f3a;
+}
+
+:root[data-theme="light"] .import-feedback.warning {
+  background: #fbf3df;
+  border-color: #ead9aa;
+  color: #765d1f;
+}
+
+:root[data-theme="light"] .import-feedback.error,
+:root[data-theme="light"] .activity-load-error,
+:root[data-theme="light"] .route-page-error,
+:root[data-theme="light"] .login-error {
+  background: #fff0ed;
+  border-color: #edc8c0;
+  color: #8f3528;
+}
+
+:root[data-theme="light"] .login-page,
+:root[data-theme="light"] .auth-loading {
+  background: var(--bg);
+}
+
+:root[data-theme="light"] .login-tabs button {
+  color: #59685d;
+}
+
+:root[data-theme="light"] .login-tabs button.active {
+  color: #233128;
+  background: #e3eee3;
+}
+
+:root[data-theme="light"] .login-input input {
+  color: #233128;
+}
+
+:root[data-theme="light"] .login-input:focus-within,
+:root[data-theme="light"] .route-name-edit input:focus,
+:root[data-theme="light"] .route-admin-form input:focus {
+  border-color: #568461;
+}
+
+:root[data-theme="light"] .profile-logout:hover {
+  color: #a63c32;
+  background: #fff0ed;
+}
+
+:root[data-theme="light"] .login-brand p,
+:root[data-theme="light"] .login-footer,
+:root[data-theme="light"] .login-heading p,
+:root[data-theme="light"] .login-card form label {
+  color: #59685d;
+}
+
+:root[data-theme="light"] .leaflet-popup-content-wrapper,
+:root[data-theme="light"] .leaflet-popup-tip {
+  background: #ffffff;
+}
+
+:root[data-theme="light"] .leaflet-popup-content-wrapper {
+  border-color: #d7e0d7;
+}
+
+:root[data-theme="light"] .leaflet-popup-close-button {
+  color: #59685d;
+}
+
+:root[data-theme="light"] .map-key {
+  background: #ffffffed;
+  color: #233128;
+}
+
+:root[data-theme="light"] .routes-table-wrap {
+  scrollbar-color: #78927a #edf2ed;
+}
+
+:root[data-theme="light"] .routes-table-wrap::-webkit-scrollbar-track {
+  background: #edf2ed;
+}
+
+:root[data-theme="light"] .routes-table-wrap::-webkit-scrollbar-thumb {
+  border-color: #edf2ed;
+  background: #78927a;
+}
+
+:root[data-theme="light"] .map-overlay-note,
+:root[data-theme="light"] .map-empty-note {
+  background: #ffffffed;
+  border-color: #cbd7cc;
 }

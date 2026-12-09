@@ -1,6 +1,10 @@
 import React, { useEffect, useMemo, useState } from "react";
 
 import { useAuth } from "../contexts/AuthContext";
+import {
+  formatMatchTolerance,
+  usePreferences,
+} from "../contexts/PreferencesContext";
 import { supabase } from "../supabaseClient";
 import { loadUserActivityFeatures } from "../services/activityTracks";
 import { calculateTrailProgress } from "../services/trailProgress";
@@ -11,6 +15,7 @@ function formatDistance(distanceM) {
 
 export default function Trails() {
   const { user } = useAuth();
+  const { matchToleranceM } = usePreferences();
   const [routes, setRoutes] = useState([]);
   const [activityFeatures, setActivityFeatures] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -115,8 +120,8 @@ export default function Trails() {
   }, [user.id]);
 
   const trailProgress = useMemo(
-    () => calculateTrailProgress(routes, activityFeatures, 500),
-    [routes, activityFeatures],
+    () => calculateTrailProgress(routes, activityFeatures, matchToleranceM),
+    [routes, activityFeatures, matchToleranceM],
   );
   const progressByRoute = useMemo(
     () =>
@@ -141,7 +146,8 @@ export default function Trails() {
             All <em>routes.</em>
           </h1>
           <p>
-            Alle routes, hun eigenschappen en jouw wandelafstand binnen 500 m
+            Alle routes, hun eigenschappen en jouw wandelafstand binnen{" "}
+            {formatMatchTolerance(matchToleranceM)}
             van elke route.
           </p>
         </div>
@@ -168,7 +174,7 @@ export default function Trails() {
       {!loading && !error && !activityLoading && !activityError && (
         <p className="route-progress-note">
           {activityFeatures.length > 0
-            ? "Afstand is gebaseerd op GPS-tracklengte binnen 500 m van een route. Herhaalde wandelingen tellen opnieuw mee."
+            ? `Afstand is gebaseerd op GPS-tracklengte binnen ${formatMatchTolerance(matchToleranceM)} van een route. Herhaalde wandelingen tellen opnieuw mee.`
             : "Importeer activiteiten met GPS-tracks om je voortgang per route te zien."}
         </p>
       )}
@@ -193,7 +199,9 @@ export default function Trails() {
                 <th scope="col">Beschrijving</th>
                 <th scope="col">Bron-URL</th>
                 <th scope="col">Afstand</th>
-                <th scope="col">Jouw afstand (500 m)</th>
+                <th scope="col">
+                  Jouw afstand ({formatMatchTolerance(matchToleranceM)})
+                </th>
               </tr>
             </thead>
             <tbody>
