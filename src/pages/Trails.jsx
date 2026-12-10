@@ -1,11 +1,10 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo } from "react";
 
 import { useTrailData } from "../contexts/TrailDataContext";
 import {
   formatMatchTolerance,
   usePreferences,
 } from "../contexts/PreferencesContext";
-import { getCachedTrailProgress } from "../services/trailProgressCache";
 
 function formatDistance(distanceM) {
   return distanceM > 0 ? `${(distanceM / 1000).toFixed(2)} km` : "—";
@@ -15,26 +14,29 @@ export default function Trails() {
   const { matchToleranceM } = usePreferences();
   const {
     routeData: routes,
-    activityFeatures,
     routeLoading: loading,
-    activityLoading,
     routeError: error,
-    activityError,
-  } = useTrailData();
+    trailProgress,
+    trailProgressTolerance,
+    trailProgressLoading,
+    trailProgressError,
+    loadTrailProgress,
+  } = useTrailData({ loadActivities: false });
 
-  const trailProgress = useMemo(
-    () => getCachedTrailProgress(routes, activityFeatures, matchToleranceM),
-    [routes, activityFeatures, matchToleranceM],
-  );
+  useEffect(() => {
+    void loadTrailProgress(matchToleranceM).catch(() => {});
+  }, [loadTrailProgress, matchToleranceM]);
+  const currentTrailProgress =
+    trailProgressTolerance === matchToleranceM ? trailProgress : null;
   const progressByRoute = useMemo(
     () =>
       new Map(
-        trailProgress.matchedRoutes.map((route) => [
+        (currentTrailProgress?.matchedRoutes || []).map((route) => [
           route.id,
           route.distanceM,
         ]),
       ),
-    [trailProgress],
+    [currentTrailProgress],
   );
 
   return (
@@ -69,17 +71,20 @@ export default function Trails() {
           Routes konden niet worden geladen: {error}
         </div>
       )}
-      {activityError && (
-        <div className="route-page-message route-page-error" role="alert">
-          Je trailvoortgang kon niet worden geladen: {activityError}
-        </div>
-      )}
-      {!loading && !error && !activityLoading && !activityError && (
+      {!loading && !error && !trailProgressLoading && !trailProgressError && currentTrailProgress && (
         <p className="route-progress-note">
-          {activityFeatures.length > 0
-            ? `Afstand is gebaseerd op GPS-tracklengte binnen ${formatMatchTolerance(matchToleranceM)} van een route. Herhaalde wandelingen tellen opnieuw mee.`
-            : "Importeer activiteiten met GPS-tracks om je voortgang per route te zien."}
+          {currentTrailProgress.pendingActivityCount > 0
+            ? `Trailvoortgang wordt bijgewerkt voor ${currentTrailProgress.pendingActivityCount} activiteiten. De getoonde cijfers zijn voorlopig.`
+            : currentTrailProgress.failedActivityCount > 0
+              ? `Voor ${currentTrailProgress.failedActivityCount} activiteiten kon de voortgang niet worden bijgewerkt; de cijfers zijn onvolledig.`
+              : "Afstand is gebaseerd op GPS-tracklengte binnen " +
+              `${formatMatchTolerance(matchToleranceM)} van een route. Herhaalde wandelingen tellen opnieuw mee.`}
         </p>
+      )}
+      {trailProgressError && (
+        <div className="route-page-message route-page-error" role="alert">
+          Je trailvoortgang kon niet worden berekend: {trailProgressError}
+        </div>
       )}
       {!loading && !error && routes.length === 0 && (
         <div className="empty-state">
@@ -128,11 +133,11 @@ export default function Trails() {
                   </td>
                   <td>{formatDistance(route.totalDistanceM)}</td>
                   <td>
-                    {activityLoading
+                    {trailProgressError
+                      ? "Niet beschikbaar"
+                      : trailProgressLoading || !currentTrailProgress
                       ? "Berekenen..."
-                      : activityError
-                        ? "Niet beschikbaar"
-                        : formatDistance(progressByRoute.get(route.id) || 0)}
+                      : formatDistance(progressByRoute.get(route.id) || 0)}
                   </td>
                 </tr>
               ))}

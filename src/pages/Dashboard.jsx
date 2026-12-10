@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo } from "react";
 import {
   ArrowUpRight,
   ArrowRight,
@@ -18,76 +18,67 @@ import {
   formatMatchTolerance,
   usePreferences,
 } from "../contexts/PreferencesContext";
-import { getCachedTrailProgress } from "../services/trailProgressCache";
 
 export default function Dashboard() {
   const { matchToleranceM } = usePreferences();
   const {
-    routeData,
-    activityFeatures,
     routeLoading,
-    activityLoading,
     routeError,
-    activityError: trackError,
     activitySummary,
     activitySummaryError,
-  } = useTrailData({ loadActivitySummary: true });
+    trailProgress,
+    trailProgressTolerance,
+    trailProgressLoading,
+    trailProgressError,
+    loadTrailProgress,
+  } = useTrailData({ loadActivities: false, loadActivitySummary: true });
   const activityCount = activitySummary?.count ?? null;
   const recentActivities = activitySummary?.recentActivities ?? [];
   const activityError = activitySummaryError || "";
 
-  const trailProgressError = routeError || trackError;
-  const trailProgress = useMemo(
-    () =>
-      routeLoading || activityLoading || trailProgressError
-        ? null
-        : getCachedTrailProgress(
-            routeData,
-            activityFeatures,
-            matchToleranceM,
-          ),
-    [
-      routeData,
-      activityFeatures,
-      routeLoading,
-      activityLoading,
-      trailProgressError,
-      matchToleranceM,
-    ],
-  );
+  const progressError = routeError || trailProgressError;
+  useEffect(() => {
+    void loadTrailProgress(matchToleranceM).catch(() => {});
+  }, [loadTrailProgress, matchToleranceM]);
+  const currentTrailProgress =
+    trailProgressTolerance === matchToleranceM ? trailProgress : null;
 
   const longestTrail = useMemo(
     () =>
-      trailProgress?.matchedRoutes.reduce(
+      currentTrailProgress?.matchedRoutes.reduce(
         (longest, route) =>
           !longest || route.distanceM > longest.distanceM ? route : longest,
         null,
       ) || null,
-    [trailProgress],
+    [currentTrailProgress],
   );
 
   const stats = [
     {
       label: "TRAILKILOMETERS",
       value:
-        trailProgress === null
+        currentTrailProgress === null || routeLoading || trailProgressLoading
           ? "—"
-          : `${(trailProgress.totalDistanceM / 1000).toFixed(2)} km`,
-      note: trailProgressError
+          : `${(currentTrailProgress.totalDistanceM / 1000).toFixed(2)} km`,
+      note: progressError
         ? "Voortgang niet beschikbaar"
-        : trailProgress
-          ? `Binnen ${formatMatchTolerance(matchToleranceM)} van een trail`
+        : currentTrailProgress
+          ? currentTrailProgress.pendingActivityCount
+            ? "Voortgang wordt bijgewerkt"
+            : `Binnen ${formatMatchTolerance(matchToleranceM)} van een trail`
           : "Voortgang laden...",
       icon: Route,
       tone: "green",
     },
     {
       label: "ROUTES ONTDEKT",
-      value: trailProgress?.matchedRoutes.length ?? "—",
-      note: trailProgressError
+      value: currentTrailProgress?.matchedRoutes.length ?? "—",
+      note: progressError
         ? "Voortgang niet beschikbaar"
-        : trailProgress
-          ? "Trails waarop je al hebt gelopen"
+        : currentTrailProgress
+          ? currentTrailProgress.pendingActivityCount
+            ? "Voortgang wordt bijgewerkt"
+            : "Trails waarop je al hebt gelopen"
           : "Voortgang laden...",
       icon: Compass,
       tone: "blue",
@@ -107,9 +98,11 @@ export default function Dashboard() {
       value: longestTrail?.name || "—",
       note: longestTrail
         ? `${(longestTrail.distanceM / 1000).toFixed(2)} km bewandeld`
-        : trailProgress
-          ? "Nog geen trail geraakt"
-          : trailProgressError
+        : currentTrailProgress
+          ? currentTrailProgress.pendingActivityCount
+            ? "Voortgang wordt bijgewerkt"
+            : "Nog geen trail geraakt"
+          : progressError
             ? "Voortgang niet beschikbaar"
             : "Voortgang laden...",
       trailName: Boolean(longestTrail),
@@ -169,10 +162,20 @@ export default function Dashboard() {
           </article>
         ))}
       </section>
-      {trailProgressError && (
+      {progressError && (
         <div className="route-page-message route-page-error" role="alert">
-          Trailvoortgang kon niet worden geladen: {trailProgressError}
+          Trailvoortgang kon niet worden geladen: {progressError}
         </div>
+      )}
+      {currentTrailProgress?.pendingActivityCount > 0 && (
+        <p className="route-progress-note">
+          Trailvoortgang wordt bijgewerkt voor {currentTrailProgress.pendingActivityCount} activiteiten.
+        </p>
+      )}
+      {currentTrailProgress?.failedActivityCount > 0 && (
+        <p className="route-progress-note">
+          Voor {currentTrailProgress.failedActivityCount} activiteiten kon de voortgang niet worden bijgewerkt.
+        </p>
       )}
       <section className="content-grid">
         <article className="panel map-preview-panel">

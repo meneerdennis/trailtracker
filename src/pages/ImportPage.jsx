@@ -105,6 +105,9 @@ export default function ImportPage() {
             "Geen wandelactiviteiten gevonden. Controleer of het bestand een Strava-export bevat.",
         );
       }
+      const importedTracksCount = activities.filter(
+        (activity) => activity.track_geojson,
+      ).length;
 
       let batch = [];
       let batchBytes = 0;
@@ -139,6 +142,24 @@ export default function ImportPage() {
         );
       }
 
+      if (importedTracksCount > 0) {
+        void supabase
+          .rpc("process_my_trail_progress_jobs")
+          .then(({ error: progressError }) => {
+            if (progressError) {
+              console.warn("Trailvoortgang staat klaar voor achtergrondverwerking:", {
+                message: progressError.message,
+                code: progressError.code,
+              });
+            }
+          })
+          .catch((progressError) => {
+            console.warn("Trailvoortgang staat klaar voor achtergrondverwerking:", {
+              message: progressError.message,
+            });
+          });
+      }
+
       const skippedMessage = skipped
         ? ` ${skipped} niet-wandelactiviteiten overgeslagen.`
         : "";
@@ -150,7 +171,7 @@ export default function ImportPage() {
         : "";
       setMessage({
         type: allWarnings.length ? "warning" : "success",
-        text: `${savedCount} wandelactiviteiten opgeslagen in je account.${skippedMessage}${warningMessage}`,
+        text: `${savedCount} wandelactiviteiten opgeslagen in je account.${skippedMessage}${warningMessage}${importedTracksCount ? " Trailvoortgang wordt op de achtergrond bijgewerkt." : ""}`,
       });
       setFile(null);
       if (inputRef.current) inputRef.current.value = "";

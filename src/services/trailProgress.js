@@ -1,6 +1,27 @@
 const EARTH_RADIUS_M = 6378137;
 const SAMPLE_LENGTH_M = 25;
 
+export async function loadTrailProgress(supabase, toleranceM) {
+  const { data, error } = await supabase.rpc("get_my_trail_progress", {
+    p_tolerance_m: toleranceM,
+  });
+
+  if (error) throw error;
+
+  return {
+    totalDistanceM: Number(data?.totalDistanceM) || 0,
+    matchedRoutes: Array.isArray(data?.matchedRoutes)
+      ? data.matchedRoutes.map((route) => ({
+          id: route.id,
+          name: route.name,
+          distanceM: Number(route.distanceM) || 0,
+        }))
+      : [],
+    pendingActivityCount: Number(data?.pendingActivityCount) || 0,
+    failedActivityCount: Number(data?.failedActivityCount) || 0,
+  };
+}
+
 function projectCoordinate(coordinate) {
   if (
     !Array.isArray(coordinate) ||

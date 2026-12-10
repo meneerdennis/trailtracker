@@ -43,6 +43,8 @@ Activity imports accept a Strava ZIP archive or an individual GPX, FIT, or TCX f
 
 Trail progress measures activity-track distance within the selected matching radius of each current route geometry. Choose 250 m, 500 m, 1 km, or 2 km in Settings; the selected radius is used on the map, Routes page, and dashboard. Preferences are saved in the browser. Light mode is the default color scheme, and light and dark remain selectable in Settings.
 
+Trail progress is calculated once per activity in the database and cached for all four matching radii. New or updated GPS tracks are queued for background processing; the dashboard, map summary, and Routes page read the cached aggregates instead of recalculating the complete history. When a current route geometry changes, cached progress is rebuilt in the background. The map still loads activity tracks to draw them.
+
 ## Route synchronization
 
 The `sync-gr-routes` Supabase Edge Function imports route geometry from Waymarked Trails for the registered OSM relations. It creates a new route version only when the geometry changes. Each version stores one full GeoJSON geometry and a simplified map geometry with its distance, rather than individual route segments. The map caches this mostly static route data in the browser for one hour. Monthly checks for E1–E12 and GR5 are staggered across days 1–13 at 03:00 UTC by migrations in `supabase/migrations`.

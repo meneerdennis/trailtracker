@@ -9,7 +9,6 @@ import {
   formatMatchTolerance,
   usePreferences,
 } from "../contexts/PreferencesContext";
-import { getCachedTrailProgress } from "../services/trailProgressCache";
 
 import "leaflet/dist/leaflet.css";
 
@@ -130,6 +129,11 @@ export default function MapPage() {
     activityLoading,
     routeError: error,
     activityError,
+    trailProgress,
+    trailProgressTolerance,
+    trailProgressLoading,
+    trailProgressError,
+    loadTrailProgress,
   } = useTrailData();
   const [activitiesVisible, setActivitiesVisible] = useState(true);
   const [selectedRouteIds, setSelectedRouteIds] = useState(null);
@@ -145,10 +149,11 @@ export default function MapPage() {
     () => ({ type: "FeatureCollection", features: activityFeatures }),
     [activityFeatures],
   );
-  const trailProgress = useMemo(
-    () => getCachedTrailProgress(routeData, activityFeatures, matchToleranceM),
-    [routeData, activityFeatures, matchToleranceM],
-  );
+  useEffect(() => {
+    void loadTrailProgress(matchToleranceM).catch(() => {});
+  }, [loadTrailProgress, matchToleranceM]);
+  const currentTrailProgress =
+    trailProgressTolerance === matchToleranceM ? trailProgress : null;
   const eRoutes = routeData.filter((route) =>
     /^e\d+(?:-|$)/i.test(route.slug || ""),
   );
@@ -300,9 +305,7 @@ export default function MapPage() {
       </div>
 
       {!loading &&
-        !activityLoading &&
         !error &&
-        !activityError &&
         routeData.length > 0 && (
           <section
             className="trail-progress-panel"
@@ -324,25 +327,44 @@ export default function MapPage() {
               <div className="trail-progress-total">
                 <span>Total distance on trails</span>
                 <strong>
-                  {formatTrailDistance(trailProgress.totalDistanceM)}
+                  {currentTrailProgress
+                    ? formatTrailDistance(currentTrailProgress.totalDistanceM)
+                    : "—"}
                 </strong>
               </div>
               <div className="trail-progress-routes">
                 <span>Trails touched</span>
-                <strong>{trailProgress.matchedRoutes.length}</strong>
+                <strong>{currentTrailProgress?.matchedRoutes.length ?? "—"}</strong>
               </div>
             </div>
-            {trailProgress.matchedRoutes.length > 0 ? (
+            {currentTrailProgress?.pendingActivityCount > 0 && (
+              <p className="route-progress-note">
+                Voortgang wordt op de achtergrond bijgewerkt voor {currentTrailProgress.pendingActivityCount} activiteiten.
+              </p>
+            )}
+            {currentTrailProgress?.failedActivityCount > 0 && (
+              <p className="route-progress-note">
+                Voor {currentTrailProgress.failedActivityCount} activiteiten kon de voortgang niet worden bijgewerkt.
+              </p>
+            )}
+            {trailProgressLoading && !currentTrailProgress ? (
+              <p className="trail-progress-empty">Trailvoortgang berekenen...</p>
+            ) : trailProgressError && !currentTrailProgress ? (
+              <p className="trail-progress-empty">Trailvoortgang kon niet worden geladen.</p>
+            ) : currentTrailProgress?.matchedRoutes.length > 0 ? (
               <ul className="trail-progress-list">
-                {trailProgress.matchedRoutes.map((route) => (
+                {currentTrailProgress.matchedRoutes.map((route) => {
+                  const routeColor = routeData.find((item) => item.id === route.id)?.color;
+                  return (
                   <li key={route.id}>
                     <span className="trail-progress-route-name">
-                      <i style={{ background: route.color }} />
+                      <i style={{ background: routeColor }} />
                       {route.name}
                     </span>
                     <strong>{formatTrailDistance(route.distanceM)}</strong>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             ) : (
               <p className="trail-progress-empty">

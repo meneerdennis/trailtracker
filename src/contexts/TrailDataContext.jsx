@@ -11,6 +11,7 @@ import React, {
 import { supabase } from "../supabaseClient";
 import { createActivitySummaryCache } from "../services/activitySummary";
 import { loadUserActivityFeatures } from "../services/activityTracks";
+import { loadTrailProgress as fetchTrailProgress } from "../services/trailProgress";
 import {
   invalidateRouteCache,
   readCachedRoutes,
@@ -52,6 +53,10 @@ export function TrailDataProvider({ userId, children }) {
   const [routeData, setRouteData] = useState([]);
   const [activityFeatures, setActivityFeatures] = useState([]);
   const [activitySummary, setActivitySummary] = useState(null);
+  const [trailProgress, setTrailProgress] = useState(null);
+  const [trailProgressTolerance, setTrailProgressTolerance] = useState(null);
+  const [trailProgressLoading, setTrailProgressLoading] = useState(false);
+  const [trailProgressError, setTrailProgressError] = useState(null);
   const [routeLoading, setRouteLoading] = useState(false);
   const [activityLoading, setActivityLoading] = useState(false);
   const [routeError, setRouteError] = useState(null);
@@ -70,6 +75,36 @@ export function TrailDataProvider({ userId, children }) {
   const activityGeneration = useRef(0);
   const activitySummaryGeneration = useRef(0);
   const forceRouteReload = useRef(false);
+  const trailProgressRequest = useRef(null);
+  const trailProgressGeneration = useRef(0);
+
+  const loadTrailProgress = useCallback(async (toleranceM) => {
+    setTrailProgressError(null);
+    if (trailProgressRequest.current?.toleranceM === toleranceM) {
+      return trailProgressRequest.current.promise;
+    }
+
+    setTrailProgressLoading(true);
+    const generation = trailProgressGeneration.current;
+    const request = fetchTrailProgress(supabase, toleranceM);
+    trailProgressRequest.current = { toleranceM, promise: request };
+    try {
+      const progress = await request;
+      if (generation !== trailProgressGeneration.current) return;
+      setTrailProgress(progress);
+      setTrailProgressTolerance(toleranceM);
+      return progress;
+    } catch (loadError) {
+      if (generation !== trailProgressGeneration.current) return;
+      setTrailProgressError(loadError.message || "Trailvoortgang kon niet worden berekend.");
+      throw loadError;
+    } finally {
+      if (trailProgressRequest.current?.promise === request) {
+        trailProgressRequest.current = null;
+        setTrailProgressLoading(false);
+      }
+    }
+  }, []);
 
   const loadRoutes = useCallback(async () => {
     if (
@@ -247,6 +282,11 @@ export function TrailDataProvider({ userId, children }) {
     routeSnapshot.current = { loaded: false, fetchedAt: 0 };
     forceRouteReload.current = true;
     setRouteError(null);
+    trailProgressGeneration.current += 1;
+    trailProgressRequest.current = null;
+    setTrailProgress(null);
+    setTrailProgressError(null);
+    setTrailProgressLoading(false);
     await invalidateRouteCache();
   }, []);
 
@@ -257,12 +297,27 @@ export function TrailDataProvider({ userId, children }) {
     setActivityFeatures([]);
     setActivityError(null);
     setActivityLoading(false);
+    trailProgressGeneration.current += 1;
+    trailProgressRequest.current = null;
+    setTrailProgress(null);
+    setTrailProgressError(null);
+    setTrailProgressLoading(false);
 
     activitySummaryGeneration.current += 1;
     activitySummaryCache.current.invalidate();
     setActivitySummary(null);
     setActivitySummaryError(null);
   }, []);
+
+  useEffect(() => {
+    if (!trailProgressTolerance || !trailProgress?.pendingActivityCount) return;
+
+    const timer = window.setTimeout(() => {
+      void loadTrailProgress(trailProgressTolerance).catch(() => {});
+    }, 5000);
+
+    return () => window.clearTimeout(timer);
+  }, [loadTrailProgress, trailProgress, trailProgressTolerance]);
 
   useEffect(() => {
     function refreshExpiredData() {
@@ -301,6 +356,11 @@ export function TrailDataProvider({ userId, children }) {
       activityError,
       activitySummary,
       activitySummaryError,
+      trailProgress,
+      trailProgressTolerance,
+      trailProgressLoading,
+      trailProgressError,
+      loadTrailProgress,
       loadRoutes,
       loadActivities,
       loadActivitySummary,
@@ -316,6 +376,11 @@ export function TrailDataProvider({ userId, children }) {
       activityError,
       activitySummary,
       activitySummaryError,
+      trailProgress,
+      trailProgressTolerance,
+      trailProgressLoading,
+      trailProgressError,
+      loadTrailProgress,
       loadRoutes,
       loadActivities,
       loadActivitySummary,
